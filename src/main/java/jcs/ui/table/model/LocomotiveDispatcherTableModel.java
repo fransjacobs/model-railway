@@ -18,6 +18,7 @@ package jcs.ui.table.model;
 import java.util.HashMap;
 import java.util.Map;
 import javax.swing.ImageIcon;
+import javax.swing.SwingUtilities;
 import jcs.commandStation.automation.Dispatcher;
 import jcs.commandStation.automation.RailController;
 import jcs.commandStation.automation.StateEventListener;
@@ -42,6 +43,11 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
 
   @Override
   public void refresh() {
+    if (!SwingUtilities.isEventDispatchThread()) {
+      SwingUtilities.invokeLater(this::refresh);
+      return;
+    }
+
     if (RailController.getInstance().isAutoModeActive()
             || RailController.STOPPING.equals(RailController.getInstance().getStatus())) {
       setBeans(RailController.getInstance().getDispatchers());
@@ -118,7 +124,7 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
 
   @Override
   public Object getValueAt(int row, int column) {
-    if (beans != null && row < beans.size()) {
+    if (beans != null && row >= 0 && row < beans.size()) {
       Dispatcher b = beans.get(row);
 
       if (b != null) {

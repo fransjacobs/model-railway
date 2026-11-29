@@ -135,8 +135,6 @@ public class JCSCommandStation {
   private final Object lock = new Object();
 
   private boolean signalsRestored = false;
-  // Track power is cached while the transport is healthy. Querying the driver
-  // after TCP failure can incorrectly report OFF and lose the operator's setting.
   private volatile boolean lastKnownPowerOn;
   private volatile boolean powerWasOnBeforeLoss;
   private volatile boolean connectedSession;
@@ -144,8 +142,6 @@ public class JCSCommandStation {
 
   /**
    * Wrapper around the "real" CommandStation implementation.<br>
-   * Operations to commandStations should not be performed in the EventDispatch thread.<br>
-   * Operations to commandStations are performed in a worker thread to avoid blocking the EventDispatch thread.<br>
    */
   public JCSCommandStation() {
     this("true".equalsIgnoreCase(System.getProperty("skip.controller.autoconnect", "true")));

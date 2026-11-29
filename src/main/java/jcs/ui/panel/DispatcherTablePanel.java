@@ -27,7 +27,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
-import javax.swing.event.RowSorterEvent;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableRowSorter;
 import jcs.commandStation.automation.Dispatcher;
@@ -52,10 +51,6 @@ public class DispatcherTablePanel extends JPanel implements RailControllerStatus
     initComponents();
 
     dispatcherTable.setDefaultRenderer(ImageIcon.class, new LocIconRenderer());
-    //dispatcherTable.getRowSorter().addRowSorterListener((RowSorterEvent e) -> {
-      //Logger.trace(e.getType() + "," + e.getSource().getSortKeys());// Sorting changed
-    //});
-
     initModel();
   }
 
@@ -66,6 +61,11 @@ public class DispatcherTablePanel extends JPanel implements RailControllerStatus
 
   @Override
   public void onControllerStatusChange(String status) {
+    if (!SwingUtilities.isEventDispatchThread()) {
+      SwingUtilities.invokeLater(() -> onControllerStatusChange(status));
+      return;
+    }
+
     List<Dispatcher> dispatchers = RailController.getInstance().getDispatchers();
     Logger.trace("Found " + dispatchers.size() + " Dispatchers. Automode status: " + (status));
     refresh();
@@ -162,17 +162,6 @@ public class DispatcherTablePanel extends JPanel implements RailControllerStatus
 
   public void removeLocomotiveSelectionChangeListener(LocomotiveSelectionChangedListener listener) {
     locomotiveSelectionChangedListeners.remove(listener);
-  }
-
-  @Override
-  public void setVisible(boolean aFlag) {
-    super.setVisible(aFlag);
-    if (aFlag) {
-      //AutoPilot.addAutoPilotStatusListener(this);
-//      statusChanged(AutoPilot.isAutoModeActive());
-    } else {
-      //AutoPilot.removeAutoPilotStatusListener(this);
-    }
   }
 
   private java.awt.Frame getParentFrame() {

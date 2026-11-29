@@ -155,40 +155,29 @@ public class LoconetMessageParser implements Opcodes {
     return (xor & BYTE_MASK) == 0xFF;
   }
 
-//  private static Integer calculateDeviceId(int address) {
-//    int deviceId = (address + 1) / 16 + 1;
-//    return deviceId;
-//  }
-//
-//  private static int calculateContactId(int address) {
-//    int module = (address + 1) / 16 + 1;
-//    int mport = address + 1 - (module - 1) * 16;
-//    return mport;
-//  }
-//
-//  private static int calculateContactId(int module, int port) {
-//    module = module - 1;
-//    int contactId = module * 16;
-//    return contactId + port;
-//  }
   /**
-   * Parses a raw 2-byte LocoNet power message.
+   * Parses a LocoNet power message or the Intellibox overload report.
    *
-   * @param opcode expected 0xB2
-   * @param in1 address low byte (a6..a0)
-   * @param in2 address high nibble + flags (X, I, L, a10..a7)
-   * @param chk checksum byte
-   * @return the decoded sensor event
-   * @throws IllegalArgumentException if opcode or checksum is invalid
+   * @param message a power message or Intellibox overload report
+   * @return the decoded power event
+   * @throws IllegalArgumentException if the message is not recognized or its checksum is invalid
    */
   public static PowerEvent parsePowerEvent(LoconetMessage message) {
-    if (!message.isChecksumValid()) {
-      throw new IllegalArgumentException(String.format("Checksum mismatch for message {}", message.toString()));
+    if (message == null) {
+      throw new IllegalArgumentException("Message must not be null");
     }
+    if (!message.isChecksumValid()) {
+      throw new IllegalArgumentException("Checksum mismatch for message " + message);
+    }
+
+    if (matchesOverloadSignature(message)) {
+      return new PowerEvent(false, true);
+    }
+
     if (!(message.isExpectedsOpcode(OPC_GPON)
             || message.isExpectedsOpcode(OPC_GPOFF)
             || message.isExpectedsOpcode(OPC_IDLE))) {
-      throw new IllegalArgumentException(String.format("Not a power message, opcode={}", message.getHexOpcode()));
+      throw new IllegalArgumentException("Not a power message, opcode=" + message.getHexOpcode());
     }
 
     int opcode = message.getOpcode();
@@ -203,89 +192,30 @@ public class LoconetMessageParser implements Opcodes {
         false;
     }; //Halt emegency stop, switch off power
 
-    return new PowerEvent(power);
+    return new PowerEvent(power, false);
   }
 
   /**
-   * Parses a raw 4-byte LocoNet sensor message.
+   * Checks whether a valid OPC_PEER_XFER message is the Intellibox overload report. The observed frame is E5 07 00 00 00 10 0D.
    *
-   * @param opcode expected 0xB2
-   * @param in1 address low byte (a6..a0)
-   * @param in2 address high nibble + flags (X, I, L, a10..a7)
-   * @param chk checksum byte
-   * @return the decoded sensor event
-   * @throws IllegalArgumentException if opcode or checksum is invalid
+   * @param message received LocoNet message
+   * @return true when the message is the overload report
    */
-//  public static SensorBean parseSensorEvent(LoconetMessage message) {
-//    if (!message.isChecksumValid()) {
-//      throw new IllegalArgumentException(String.format("Checksum mismatch for message {}", message.toString()));
-//    }
-//    if (!message.isExpectedsOpcode(OPC_INPUT_REP)) {
-//      throw new IllegalArgumentException(String.format("Not a sensor message, opcode={}", message.getHexOpcode()));
-//    }
-//
-//    int in1 = message.getArgument(1);
-//    int in2 = message.getArgument(2);
-//
-//    int addrLow = in1 & 0x7F;   // a6..a0
-//    int addrHigh = in2 & 0x0F;  // a10..a7
-//    int rawAddress = (addrHigh << 7) | addrLow; // 11-bit pair address
-//
-//    boolean x = (in2 & 0x40) != 0;
-//    boolean i = (in2 & 0x20) != 0; // selects sub-address within the pair
-//    boolean value = (in2 & 0x10) != 0; // L bit
-//
-//    // I bit distinguishes the two sensors sharing this raw pair address
-//    int address = (rawAddress << 1) | (i ? 1 : 0);
-//
-//    Integer id = address; // + 1;
-//    Integer deviceId = calculateDeviceId(address);
-//    Integer contactId = calculateContactId(address);
-//    return new SensorBean(id, deviceId, contactId, 0, (value ? 1 : 0), (value ? 0 : 1), COMMAND_STATION_ID, 0);
-//  }
-  /**
-   * Parses a raw 4-byte LocoNet accessory request message.
-   *
-   * @param opcode expected 0xB2
-   * @param sw1 address low byte (a6..a0)
-   * @param sw2 address high nibble + flags (0, dir, on, a10..a7)
-   * @param chk checksum byte
-   * @return the decoded Accessory event
-   * @throws IllegalArgumentException if opcode or checksum is invalid
-   */
-//  public static AccessoryBean parseSwitchEvent(LoconetMessage message) {
-//    if (!message.isChecksumValid()) {
-//      throw new IllegalArgumentException(String.format("Checksum mismatch for message {}", message.toString()));
-//    }
-//    if (!message.isExpectedsOpcode(OPC_SW_REQ)) {
-//      throw new IllegalArgumentException(String.format("Not a accessory message, opcode={}", message.getHexOpcode()));
-//    }
-//
-//    int sw1 = message.getArgument(1);
-//    int sw2 = message.getArgument(2);
-//
-//    int addrLow = sw1 & 0x7F;   // a6..a0
-//    int addrHigh = sw2 & 0x0F;  // a10..a7
-//    int zeroBasedAddress = (addrHigh << 7) | addrLow;
-//    int displayAddress = zeroBasedAddress + 1;
-//
-//    boolean green = (sw2 & 0x20) != 0; // DIR: 1=closed/green, 0=thrown/red
-//    boolean outputOn = (sw2 & 0x10) != 0; // ON: 1=coil/output active, 0=off
-//
-//    String id = Integer.toString(displayAddress);
-//
-//    Integer address2 = null;
-//    String name = null;
-//    String type = null;
-//    int state = green ? 1 : 0;
-//    Integer states = null;
-//    Integer switchTime = null;
-//    String protocol = null;
-//
-//    AccessoryBean ab = new AccessoryBean(id, displayAddress, address2, name, type, state, states, switchTime, protocol, COMMAND_STATION_ID);
-//    ab.setOn(outputOn);
-//    return ab;
-//  }
+  public static boolean isOverloadEvent(LoconetMessage message) {
+    return message != null
+            && message.isChecksumValid()
+            && matchesOverloadSignature(message);
+  }
+
+  private static boolean matchesOverloadSignature(LoconetMessage message) {
+    return message.isExpectedsOpcode(OPC_PEER_XFER)
+            && message.getLength() == 0x07
+            && message.getArgument(1) == 0x07
+            && message.getArgument(2) == 0x00
+            && message.getArgument(3) == 0x00
+            && message.getArgument(4) == 0x00
+            && message.getArgument(5) == 0x10;
+  }
 
   /**
    * Parses a raw 4-byte LocoNet accessory status message.

@@ -130,6 +130,44 @@ class AccessoryManager {
       return;
     }
 
+    int address1 = accessory.getAddress();
+    int switchAddress = accessory.getAddress();
+    AccessoryValue switchValue = value;
+    int address2 = -1;
+    boolean biAddress = accessory.getStates() != null && accessory.getStates() > 2;
+    if (biAddress) {
+      address2 = accessory.getAddress2();
+      Logger.trace("Accessory with id: {} and switchAddress: {} has {} states. 2nd address: {} SignalValue: {}", accessory.getId(), switchAddress, accessory.getStates(), address2, accessory.getSignalValue());
+    }
+
+    if (biAddress && accessory.isSignal()) {
+      switch (value) {
+        case RED -> {
+          switchAddress = address1;
+          switchValue = AccessoryValue.RED;
+        }
+        case GREEN -> {
+          switchAddress = address1;
+          switchValue = AccessoryValue.GREEN;
+        }
+        case YELLOW, GREEN2 -> {
+          switchAddress = address2;
+          switchValue = AccessoryValue.GREEN;
+        }
+        case WHITE, RED2 -> {
+          switchAddress = address2;
+          switchValue = AccessoryValue.RED;
+        }
+        default -> {
+          Logger.warn("Unsupported signal value: {}", value);
+          return;
+        }
+      }
+    }
+
+    Logger.trace("Accessory {} requested: {} Physical address: {} " + "Physical value: {}",
+            accessory.getName(), value, switchAddress, switchValue);
+
     int st;
     if (switchTime != null && switchTime > 0) {
       st = switchTime;
@@ -139,29 +177,54 @@ class AccessoryManager {
       st = defaultSwitchTime;
     }
 
-    LoconetMessage changeAccessoryOn = LoconetMessageFactory.switchAccessory(address, value, true);
+    LoconetMessage changeAccessoryOn1 = LoconetMessageFactory.switchAccessory(switchAddress, switchValue, true);
+    LoconetMessage changeAccessoryOff1 = LoconetMessageFactory.switchAccessory(switchAddress, switchValue, false);
 
-    LoconetMessage changeAccessoryOff = LoconetMessageFactory.switchAccessory(address, value, false);
-
-    CompletableFuture<LoconetMessage> onEchoFuture = this.intelliboxImpl.loconet.sendMessageAsyncAwaitEcho(changeAccessoryOn);
+    CompletableFuture<LoconetMessage> onEchoFuture1 = intelliboxImpl.loconet.sendMessageAsyncAwaitEcho(changeAccessoryOn1);
 
     scheduler.schedule(() -> {
       try {
-        Logger.trace("Sending Accessory Off: {}", changeAccessoryOff);
+        Logger.trace("Sending Accessory Off: {}", changeAccessoryOff1);
 
         /*
          * Use no-wait here so the magnet OFF timing is not affected by echo wait.
          */
-        this.intelliboxImpl.loconet.sendMessageNoWaitConsumeEcho(changeAccessoryOff);
-
+        intelliboxImpl.loconet.sendMessageNoWaitConsumeEcho(changeAccessoryOff1);
       } catch (Exception ex) {
         Logger.error("Could not send accessory OFF message: {}", ex.getMessage());
       }
     }, st, TimeUnit.MILLISECONDS);
 
-    onEchoFuture.thenAccept(reply -> {
+    // Signals select one physical address per aspect.
+    // Retain the existing two-address turnout handling for now.
+    if (biAddress && !accessory.isSignal()) {
+      LoconetMessage changeAccessoryOn2 = LoconetMessageFactory.switchAccessory(address2, value, true);
+      CompletableFuture<LoconetMessage> onEchoFuture2 = intelliboxImpl.loconet.sendMessageAsyncAwaitEcho(changeAccessoryOn2);
+      LoconetMessage changeAccessoryOff2 = LoconetMessageFactory.switchAccessory(address2, value, false);
+
+      scheduler.schedule(() -> {
+        try {
+          Logger.trace("Sending Accessory Off: {}", changeAccessoryOff2);
+
+          /*
+         * Use no-wait here so the magnet OFF timing is not affected by echo wait.
+           */
+          intelliboxImpl.loconet.sendMessageNoWaitConsumeEcho(changeAccessoryOff2);
+        } catch (Exception ex) {
+          Logger.error("Could not send accessory OFF message: {}", ex.getMessage());
+        }
+      }, st, TimeUnit.MILLISECONDS);
+
+      onEchoFuture2.thenAccept(reply -> {
+        if (reply == null) {
+          Logger.trace("No echo received for accessory ON message: {}", changeAccessoryOn2);
+        }
+      });
+    }
+
+    onEchoFuture1.thenAccept(reply -> {
       if (reply == null) {
-        Logger.trace("No echo received for accessory ON message: {}", changeAccessoryOn);
+        Logger.trace("No echo received for accessory ON message: {}", changeAccessoryOn1);
         return;
       }
 
@@ -172,7 +235,8 @@ class AccessoryManager {
       } catch (Exception ex) {
         Logger.error("Could not process accessory ON echo: {}", ex.getMessage());
       }
-    });
+    }
+    );
   }
 
   void fireAccessoryEventListeners(final AccessoryEvent accessoryEvent) {
@@ -190,6 +254,7 @@ class AccessoryManager {
 
   void update(LoconetMessage message) {
     AccessoryBean ab = parseSwitchEvent(message);
+    update(ab);
   }
 
   void update(final AccessoryBean ab) {
