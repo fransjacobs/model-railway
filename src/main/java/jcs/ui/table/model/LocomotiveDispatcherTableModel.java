@@ -18,6 +18,7 @@ package jcs.ui.table.model;
 import java.util.HashMap;
 import java.util.Map;
 import javax.swing.ImageIcon;
+import javax.swing.SwingUtilities;
 import jcs.commandStation.automation.Dispatcher;
 import jcs.commandStation.automation.RailController;
 import jcs.commandStation.automation.StateEventListener;
@@ -42,7 +43,13 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
 
   @Override
   public void refresh() {
-    if (RailController.getInstance().isAutoModeActive()) {
+    if (!SwingUtilities.isEventDispatchThread()) {
+      SwingUtilities.invokeLater(this::refresh);
+      return;
+    }
+
+    if (RailController.getInstance().isAutoModeActive()
+            || RailController.STOPPING.equals(RailController.getInstance().getStatus())) {
       setBeans(RailController.getInstance().getDispatchers());
       Logger.trace("There are " + beans.size() + " dispatchers");
 
@@ -65,7 +72,11 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
 
   @Override
   public void onStateChange(Dispatcher dispatcher, String oldState, String newState, String comment) {
-    if (beans.contains(dispatcher)) {
+    if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
+      javax.swing.SwingUtilities.invokeLater(() -> onStateChange(dispatcher, oldState, newState, comment));
+      return;
+    }
+    if (beans.contains(dispatcher) && newState.equals(dispatcher.getStateName())) {
       int idx = beans.indexOf(dispatcher);
       beans.set(idx, dispatcher);
       extraStateInfo.put(dispatcher, comment);
@@ -113,12 +124,12 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
 
   @Override
   public Object getValueAt(int row, int column) {
-    if (beans != null && row < beans.size()) {
+    if (beans != null && row >= 0 && row < beans.size()) {
       Dispatcher b = beans.get(row);
 
       if (b != null) {
         String stateName = b.getStateName();
-        if (extraStateInfo.containsKey(b)) {
+        if ("Waiting".equals(stateName) && extraStateInfo.containsKey(b)) {
           if (extraStateInfo.get(b) != null && extraStateInfo.get(b).length() > 0) {
             stateName = stateName + "" + extraStateInfo.get(b) + "";
           }
