@@ -44,6 +44,7 @@ import static jcs.entities.BlockBean.BlockState.LOCKED;
 import jcs.entities.CommandStationBean;
 import jcs.entities.FunctionBean;
 import jcs.entities.LocomotiveBean;
+import jcs.entities.LocomotiveBean.Direction;
 import jcs.entities.RouteBean;
 import jcs.persistence.PersistenceFactory;
 import jcs.ui.layout.tiles.Tile;
@@ -134,15 +135,18 @@ public final class RailController {
     return instance;
   }
 
-  void restoreLocomotiveFunctions() {
+  void restoreLocomotiveDirectionAndFunctions() {
     List<LocomotiveBean> onTrackLocomotives = getOnTrackLocomotives();
-    Logger.tag(TAG).debug("Restoring functions for " + onTrackLocomotives.size() + " locomotives");
+    Logger.tag(TAG).debug("Restoring direction and functions for " + onTrackLocomotives.size() + " locomotives");
 
     for (LocomotiveBean locomotive : onTrackLocomotives) {
       List<FunctionBean> functions = new LinkedList<>(locomotive.getFunctions().values());
       for (FunctionBean function : functions) {
         JCS.getJcsCommandStation().changeLocomotiveFunction(function.isOn(), function.getNumber(), locomotive);
       }
+      // Also restore the direction
+      Direction storedDirection = locomotive.getDirection();
+      JCS.getJcsCommandStation().changeLocomotiveDirection(storedDirection, locomotive);
     }
   }
 
@@ -197,7 +201,7 @@ public final class RailController {
         //On the first session restore the save locomotive functions
         boolean restoreFunctionsEverySession = Boolean.parseBoolean("restore.functions.every.session");
         if (!functionsRestored || restoreFunctionsEverySession) {
-          restoreLocomotiveFunctions();
+          restoreLocomotiveDirectionAndFunctions();
           functionsRestored = true;
         }
 
@@ -276,9 +280,8 @@ public final class RailController {
   /**
    * Emergency suspension after the command station disappears.
    *
-   * Unlike stopAutoMode(), this does not wait for sensors, clear dispatchers,
-   * reset routes or alter the persisted railway position.
-   * It deliberately does NOT send locomotive speed commands over a dead link.
+   * Unlike stopAutoMode(), this does not wait for sensors, clear dispatchers, reset routes or alter the persisted railway position. It deliberately does NOT send locomotive speed commands over a dead
+   * link.
    *
    * The operator must explicitly restart Automode after reconnection.
    */
@@ -750,7 +753,7 @@ public final class RailController {
     String command = event.getCommand();
     switch (command) {
       case CMD_RESTORE_FUNC -> {
-        restoreLocomotiveFunctions();
+        restoreLocomotiveDirectionAndFunctions();
       }
       case CMD_START -> {
         startAutoMode();
