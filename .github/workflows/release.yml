@@ -4,6 +4,13 @@ on:
   push:
     tags:
       - 'v*'
+  create:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build (for example, v0.0.4)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -11,7 +18,12 @@ permissions:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
+    if: >-
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'v')) ||
+      (github.event_name != 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ matrix.runner }}
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +39,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Set up JDK 25
         uses: actions/setup-java@v6
@@ -40,8 +54,6 @@ jobs:
 
       - name: Archive macOS app image
         if: runner.os == 'macOS'
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent \
@@ -50,8 +62,6 @@ jobs:
 
       - name: Archive Linux app image
         if: runner.os == 'Linux'
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p dist
           cd target/jpackage
@@ -60,8 +70,6 @@ jobs:
       - name: Archive Windows app image
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/jpackage/jcs `
@@ -79,12 +87,19 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: build
+    if: >-
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'v')) ||
+      (github.event_name != 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
 
       - name: Download platform archives
         uses: actions/download-artifact@v8
@@ -95,15 +110,8 @@ jobs:
       - name: Create draft, upload archives, and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)
-            if [ "$is_draft" != "true" ]; then
-              echo "Release $RELEASE_TAG is already published; leaving it unchanged."
-              exit 0
-            fi
-          else
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --verify-tag \
               --draft \
@@ -112,4 +120,8 @@ jobs:
           fi
 
           gh release upload "$RELEASE_TAG" release-assets/*.zip --clobber
-          gh release edit "$RELEASE_TAG" --draft=false
+
+          is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)
+          if [ "$is_draft" = "true" ]; then
+            gh release edit "$RELEASE_TAG" --draft=false
+          fi
