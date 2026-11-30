@@ -1,66 +1,115 @@
-name: Build and Package
+name: Build and publish release
 
 on:
   push:
     tags:
-      - 'v*'           # trigger on version tags like v0.4.0
-  workflow_dispatch:   # allow manual trigger
+      - 'v*'
+
+permissions:
+  contents: read
 
 jobs:
-  package:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
         include:
-          - os: ubuntu-latest
-            jpackage-type: DEB
-            artifact-pattern: '*.deb'
-            artifact-name: jcs-linux
-          - os: macos-latest
-            jpackage-type: DMG
-            artifact-pattern: '*.dmg'
-            artifact-name: jcs-macos
-          - os: windows-latest
-            jpackage-type: EXE
-            artifact-pattern: '*.exe'
-            artifact-name: jcs-windows
-
-    runs-on: ${{ matrix.os }}
-
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: windows-2025
+            platform: windows-x64
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v7
 
-      - name: Set up Java 25
-        uses: actions/setup-java@v4
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
         with:
+          distribution: temurin
           java-version: '25'
-          distribution: 'temurin'
           cache: maven
 
-      - name: Build and package
-        run: mvn verify -P package-app -Djpackage.type=${{ matrix.jpackage-type }}
+      - name: Build jpackage app image
+        run: mvn --batch-mode --no-transfer-progress clean verify -Ppackage-app
 
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+      - name: Archive macOS app image
+        if: runner.os == 'macOS'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent \
+            target/jpackage/jcs.app \
+            "dist/JCS-${RELEASE_TAG}-${{ matrix.platform }}.zip"
+
+      - name: Archive Linux app image
+        if: runner.os == 'Linux'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          cd target/jpackage
+          zip -r -y "$GITHUB_WORKSPACE/dist/JCS-${RELEASE_TAG}-${{ matrix.platform }}.zip" jcs
+
+      - name: Archive Windows app image
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target/jpackage/jcs `
+            -DestinationPath "dist/JCS-$env:RELEASE_TAG-${{ matrix.platform }}.zip" `
+            -CompressionLevel Optimal
+
+      - name: Upload platform archive
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact-name }}
-          path: target/jpackage/${{ matrix.artifact-pattern }}
-          retention-days: 30
+          name: release-${{ matrix.platform }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
 
-  release:
-    needs: package
+  publish:
+    name: Publish GitHub Release
+    needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
-
+    permissions:
+      contents: write
     steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - name: Check out source
+        uses: actions/checkout@v7
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Download platform archives
+        uses: actions/download-artifact@v8
         with:
-          files: |
-            jcs-linux/*.deb
-            jcs-macos/*.dmg
-            jcs-windows/*.exe
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create draft, upload archives, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)
+            if [ "$is_draft" != "true" ]; then
+              echo "Release $RELEASE_TAG is already published; leaving it unchanged."
+              exit 0
+            fi
+          else
+            gh release create "$RELEASE_TAG" \
+              --verify-tag \
+              --draft \
+              --title "JCS $RELEASE_TAG" \
+              --generate-notes
+          fi
+
+          gh release upload "$RELEASE_TAG" release-assets/*.zip --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
