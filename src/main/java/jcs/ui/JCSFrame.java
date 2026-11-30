@@ -1255,6 +1255,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
         autoPilotBtn.setEnabled(false);
         startAllLocsBtn.setEnabled(false);
         autoPilotBtn.setIcon(new javax.swing.ImageIcon(getClass().getResource("/media/cruise-control-on-red.png")));
+        autoPilotBtn.setSelectedIcon(new javax.swing.ImageIcon(getClass().getResource("/media/cruise-control-on-red.png")));
       }
       case RailController.STOPPED -> {
         autoPilotBtn.setSelected(false);
@@ -1479,8 +1480,11 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     java.awt.EventQueue.invokeLater(() -> {
       powerButton.setSelected(power);
       if (event.isOverload()) {
-        Logger.info("Power overload detected!");
-        JOptionPane.showMessageDialog(this, "Power Overload detected!", "Overload", JOptionPane.ERROR_MESSAGE);
+        Logger.warn("Power overload detected!");
+        JOptionPane.showMessageDialog(this,
+                "The command station has reported a possible overload.\nTrack power has been switched off.\n\nPlease check the layout before restoring power.",
+                "Track Power Overload",
+                 JOptionPane.WARNING_MESSAGE);
       }
     });
   }

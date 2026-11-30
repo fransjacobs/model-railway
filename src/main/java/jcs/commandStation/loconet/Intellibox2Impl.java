@@ -279,10 +279,8 @@ public class Intellibox2Impl extends AbstractController implements DecoderContro
   @Override
   public boolean power(boolean on) {
     if (!sendPowerCommand(on)) {
-      Logger.warn("Intellibox track power {} not acknowledged",
-              on ? "GO" : "STOP");
+      Logger.warn("Intellibox track power {} not acknowledged", on ? "GO" : "STOP");
     }
-    // DecoderController.power returns the resulting POWER STATE, not success.
     return power;
   }
 
@@ -302,14 +300,16 @@ public class Intellibox2Impl extends AbstractController implements DecoderContro
     LoconetMessage request = on
             ? LoconetMessageFactory.powerOn()
             : LoconetMessageFactory.powerOff();
+    
     LoconetMessage reply = current.sendMessage(request);
     if (reply == null || !reply.sameMessage(request)) {
       return false;
     }
+    
     PowerEvent event = LoconetMessageParser.parsePowerEvent(reply);
     notifyPowerEventListeners(event);
-    Logger.tag(TAG).debug("Intellibox track power confirmed {}",
-            event.isPower() ? "On" : "Off");
+    
+    Logger.tag(TAG).debug("Intellibox track power confirmed {}", event.isPower() ? "On" : "Off");
     return event.isPower() == on;
   }
 
@@ -566,6 +566,12 @@ public class Intellibox2Impl extends AbstractController implements DecoderContro
                 }
                 case LoconetMessage.OPC_PEER_XFER -> {
                   Logger.trace("OPC_PEER_XFER: {}", message);
+
+                  if (LoconetMessageParser.isOverloadEvent(message)) {
+                    Logger.warn("Intellibox power overload detected: {}", message);
+                    PowerEvent overloadEvent = LoconetMessageParser.parsePowerEvent(message);
+                    notifyPowerEventListeners(overloadEvent);
+                  }
 
 //                  try {
 //                    int numberOfModules = feedbackManager.parseLNCVReadReply(message, FeedbackManager.DEFAULT_ARTICLE, FeedbackManager.LNCV_MODULE_COUNT);

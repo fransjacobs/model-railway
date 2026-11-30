@@ -389,14 +389,10 @@ public class MarklinCentralStationImpl extends AbstractController implements Dec
   void obtainDevices() {
     CanMessage msg = CanMessageFactory.getMembersPing();
     connection.sendCanMessage(msg);
-    
+
     //00 31 37 7E 08 63 73 45 8D 02 05 FF FF
     //00 31 7B 79 08 53 38 5C 41 01 01 00 40
     //00 31 03 26 08 63 73 45 8C 0C 71 00 50
-    
-    
-    
-
     List<CanDevice> devices = CanDeviceParser.parse(msg);
     Logger.trace("Found " + devices.size() + " CANDevices");
     for (CanDevice d : devices) {
@@ -443,46 +439,6 @@ public class MarklinCentralStationImpl extends AbstractController implements Dec
         Logger.debug("Link S88 discovered: UID {}", device.getUid());
       }
     }
-
-//    //Check the Link S88 could be tha it is not yest ready
-//    Logger.trace("Link S88 {}", linkS88Uid);
-//    if (linkS88Uid == 0) {
-//      msg = CanMessageFactory.getMembersPing();
-//      connection.sendCanMessage(msg);
-//
-//      devices = CanDeviceParser.parse(msg);
-//      Logger.trace("Found " + devices.size() + " CANDevices");
-//
-//      for (CanDevice d : devices) {
-//        CanDevice ed = canDevices.get(d.getUidInt());
-//        if (d.getSerial() != null) {
-//          ed.setSerial(d.getSerial());
-//        }
-//        if (d.getVersion() != null) {
-//          ed.setVersion(d.getVersion());
-//        }
-//        if (d.getIdentifier() != null) {
-//          ed.setIdentifier(d.getIdentifier());
-//        }
-//        if (d.getMeasureChannelCount() != null) {
-//          ed.setMeasureChannelCount(d.getMeasureChannelCount());
-//        }
-//        if (d.getConfigChannelCount() != null) {
-//          ed.setConfigChannelCount(d.getConfigChannelCount());
-//        }
-//        if (d.getArticleNumber() != null) {
-//          ed.setArticleNumber(d.getArticleNumber());
-//        }
-//        if (d.getName() != null) {
-//          ed.setName(d.getName());
-//        }
-//        Logger.trace("Updated: " + ed);
-//      }
-//      //Lets get some info about these members
-//      for (CanDevice device : canDevices.values()) {
-//        queryDevice(device);
-//      }
-//    }
   }
 
   void queryDevice(CanDevice device) {
@@ -822,11 +778,6 @@ public class MarklinCentralStationImpl extends AbstractController implements Dec
   public void changeDirection(int locUid, Direction direction
   ) {
     if (power && connected) {
-      //Query
-//      CanMessage queryMessage = sendMessage(CanMessageFactory.queryDirection(locUid, this.csUid));
-//      LocomotiveDirectionEvent qdme = LocomotiveDirectionEventParser.parse(queryMessage);
-//      Logger.trace("Query Direction for loc " + locUid + " : " + qdme.getNewDirection());
-
       Logger.trace("Change direction to " + direction + " CS val " + direction.getMarklinValue());
       CanMessage message = sendMessage(CanMessageFactory.setDirection(locUid, direction.getMarklinValue(), this.csUid));
 
@@ -867,11 +818,13 @@ public class MarklinCentralStationImpl extends AbstractController implements Dec
   }
 
   /**
-   * Verified reconnect recovery. System STOP does NOT clear stored locomotive speeds (Märklin CS2 CAN specification 2.0, pages 12-13). Normal changeVelocity() cannot be used here, because it ignores
-   * calls while track power is OFF.
+   * Verified reconnect recovery.<br>
+   * System STOP does NOT clear stored locomotive speeds (Märklin CS2 CAN specification 2.0, pages 12-13).<br>
+   * Normal changeVelocity() cannot be used here, because it ignores calls while track power is OFF.
    *
-   * The zero-speed CAN commands are sent directly during STOP. If the GFP does not acknowledge every zero command, GO is NOT sent. Even a positive CAN acknowledgement cannot prove the train's
-   * physical state: supervise real hardware during recovery.
+   * The zero-speed CAN commands are sent directly during STOP.<br>
+   * If the GFP does not acknowledge every zero command, GO is NOT sent.<br>
+   * Even a positive CAN acknowledgement cannot prove the train's physical state: supervise real hardware during recovery.
    */
   public synchronized boolean stopLocomotivesForRecovery(List<Integer> locomotiveIds,
           boolean restorePower) {
@@ -1545,7 +1498,7 @@ public class MarklinCentralStationImpl extends AbstractController implements Dec
 //    for (LocomotiveBean loc : locs) {
 //      Logger.trace(loc);
 //    }
-     cs.pause(6000);
+    cs.pause(6000);
 //    cs.pause(60000);
     cs.disconnect();
 //    cs.pause(100L);
