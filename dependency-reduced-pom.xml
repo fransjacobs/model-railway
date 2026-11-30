@@ -14,6 +14,23 @@
       <email>frans.jacobs-at-gmail.com</email>
     </developer>
   </developers>
+  <contributors>
+    <contributor>
+      <name>Dirk Malipaard</name>
+      <organization>3-railforum Stamtafel Rotterdam</organization>
+      <organizationUrl>https://forum.3rail.nl/index.php?topic=66166.0</organizationUrl>
+    </contributor>
+    <contributor>
+      <name>Gerard Hak</name>
+      <organization>3-railforum Stamtafel Rotterdam</organization>
+      <organizationUrl>https://forum.3rail.nl/index.php?topic=66166.0</organizationUrl>
+    </contributor>
+    <contributor>
+      <name>Meine Dijkstra</name>
+      <organization>3-railforum</organization>
+      <organizationUrl>https://www.eenopzevenentachtig.nl</organizationUrl>
+    </contributor>
+  </contributors>
   <licenses>
     <license>
       <name>Apache-2.0</name>
@@ -53,7 +70,7 @@
             <name>jcs</name>
             <appVersion>1.0.0</appVersion>
             <type>${jpackage.type}</type>
-            <input>${project.build.directory}</input>
+            <input>${app.distribution.directory}</input>
             <mainJar>${project.build.finalName}.jar</mainJar>
             <mainClass>${app.main.class}</mainClass>
             <vendor>Frans Jacobs</vendor>
@@ -62,16 +79,13 @@
             <destination>${project.build.directory}/jpackage</destination>
             <javaOptions>
               <option>-Dfile.encoding=UTF-8</option>
+              <option>-Dtinylog.writer.level=trace</option>
               <option>-Xms256m</option>
               <option>-Xmx1024m</option>
-              <option>--enable-native-access=ALL-UNNAMED</option>
+              <option>--enable-native-access=com.fazecast.jSerialComm</option>
             </javaOptions>
             <macPackageIdentifier>jcs</macPackageIdentifier>
             <winConsole>false</winConsole>
-            <winMenuGroup>JCS</winMenuGroup>
-            <winShortcut>true</winShortcut>
-            <linuxMenuGroup>Education</linuxMenuGroup>
-            <linuxShortcut>true</linuxShortcut>
             <icon>${app.icon}</icon>
           </configuration>
         </plugin>
@@ -106,24 +120,24 @@
         </plugin>
         <plugin>
           <artifactId>maven-jar-plugin</artifactId>
-          <version>3.5.0</version>
+          <version>3.5.1</version>
         </plugin>
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>templating-maven-plugin</artifactId>
-          <version>3.1.0</version>
+          <version>3.1.1</version>
         </plugin>
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>exec-maven-plugin</artifactId>
-          <version>3.6.3</version>
+          <version>3.6.4</version>
           <configuration>
             <mainClass>${app.main.class}</mainClass>
           </configuration>
         </plugin>
         <plugin>
           <artifactId>maven-compiler-plugin</artifactId>
-          <version>3.15.0</version>
+          <version>3.16.0</version>
           <configuration>
             <compilerArgs>-verbose</compilerArgs>
             <release>25</release>
@@ -133,7 +147,7 @@
         <plugin>
           <groupId>com.github.spotbugs</groupId>
           <artifactId>spotbugs-maven-plugin</artifactId>
-          <version>4.10.3.0</version>
+          <version>4.10.4.1</version>
           <dependencies>
             <dependency>
               <groupId>com.github.spotbugs</groupId>
@@ -162,15 +176,16 @@
         </plugin>
         <plugin>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>3.5.6</version>
+          <version>3.6.0</version>
           <configuration>
             <argLine>-Dfile.encoding=UTF-8</argLine>
-            <parallel>false</parallel>
+            <forkCount>1</forkCount>
+            <reuseForks>true</reuseForks>
           </configuration>
         </plugin>
         <plugin>
           <artifactId>maven-install-plugin</artifactId>
-          <version>3.1.4</version>
+          <version>3.2.0</version>
           <configuration>
             <packaging>jar</packaging>
           </configuration>
@@ -286,6 +301,27 @@
       </plugin>
       <plugin>
         <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>stage-jpackage-input</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${app.distribution.directory}</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.build.directory}</directory>
+                  <filtering>false</filtering>
+                  <includes>
+                    <include>${project.build.finalName}.jar</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
@@ -313,6 +349,13 @@
             <goals>
               <goal>enforce</goal>
             </goals>
+            <configuration>
+              <rules>
+                <requireMavenVersion>
+                  <version>3.2.5</version>
+                </requireMavenVersion>
+              </rules>
+            </configuration>
           </execution>
         </executions>
       </plugin>
@@ -344,6 +387,48 @@
     </plugins>
   </build>
   <profiles>
+    <profile>
+      <id>win-installer</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.panteleyev</groupId>
+            <artifactId>jpackage-maven-plugin</artifactId>
+            <configuration>
+              <winMenuGroup>JCS</winMenuGroup>
+              <winShortcut>true</winShortcut>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+      <properties>
+        <jpackage.type>MSI</jpackage.type>
+      </properties>
+    </profile>
+    <profile>
+      <id>linux-installer</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.panteleyev</groupId>
+            <artifactId>jpackage-maven-plugin</artifactId>
+            <configuration>
+              <linuxMenuGroup>Education</linuxMenuGroup>
+              <linuxShortcut>true</linuxShortcut>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+      <properties>
+        <jpackage.type>RPM</jpackage.type>
+      </properties>
+    </profile>
+    <profile>
+      <id>mac-installer</id>
+      <properties>
+        <jpackage.type>DMG</jpackage.type>
+      </properties>
+    </profile>
     <profile>
       <id>linux-icon</id>
       <properties>
@@ -462,8 +547,28 @@
   <dependencies>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-engine</artifactId>
+      <version>6.1.3</version>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <artifactId>junit-platform-engine</artifactId>
+          <groupId>org.junit.platform</groupId>
+        </exclusion>
+        <exclusion>
+          <artifactId>apiguardian-api</artifactId>
+          <groupId>org.apiguardian</groupId>
+        </exclusion>
+        <exclusion>
+          <artifactId>jspecify</artifactId>
+          <groupId>org.jspecify</groupId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-api</artifactId>
-      <version>6.1.2</version>
+      <version>6.1.3</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -487,7 +592,7 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-params</artifactId>
-      <version>6.1.2</version>
+      <version>6.1.3</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -503,16 +608,16 @@
     <dependency>
       <groupId>org.junit.vintage</groupId>
       <artifactId>junit-vintage-engine</artifactId>
-      <version>6.1.2</version>
+      <version>6.1.3</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
-          <artifactId>junit-platform-engine</artifactId>
-          <groupId>org.junit.platform</groupId>
-        </exclusion>
-        <exclusion>
           <artifactId>junit</artifactId>
           <groupId>junit</groupId>
+        </exclusion>
+        <exclusion>
+          <artifactId>junit-platform-engine</artifactId>
+          <groupId>org.junit.platform</groupId>
         </exclusion>
         <exclusion>
           <artifactId>apiguardian-api</artifactId>
