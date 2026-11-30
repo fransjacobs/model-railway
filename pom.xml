@@ -246,7 +246,8 @@
                         <name>jcs</name>
                         <appVersion>1.0.0</appVersion>
                         <type>${jpackage.type}</type>    <!-- ← driven by property -->
-                        <input>${project.build.directory}</input>
+                        <!-- Use a clean staging folder; target/ also contains classes, reports, and Maven metadata. -->
+                        <input>${app.distribution.directory}</input>
                         <mainJar>${project.build.finalName}.jar</mainJar>
                         <mainClass>${app.main.class}</mainClass>
                         <vendor>Frans Jacobs</vendor>
@@ -263,10 +264,6 @@
                         </javaOptions>
                         <macPackageIdentifier>jcs</macPackageIdentifier>
                         <winConsole>false</winConsole>
-                        <!--winMenuGroup>JCS</winMenuGroup-->
-                        <!--winShortcut>true</winShortcut-->
-                        <!--linuxMenuGroup>Education</linuxMenuGroup-->
-                        <!--linuxShortcut>true</linuxShortcut-->
                         <icon>${app.icon}</icon>
                     </configuration>
                 </plugin>
@@ -502,6 +499,27 @@
             </plugin>
             <plugin>
                 <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>stage-jpackage-input</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${app.distribution.directory}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.build.directory}</directory>
+                                    <filtering>false</filtering>
+                                    <includes>
+                                        <include>${project.build.finalName}.jar</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
