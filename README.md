@@ -10,6 +10,7 @@
 [![Model Railroad Automation](https://img.shields.io/badge/Model_Railroad-Automation-blue)]()  
 [![Java CI with Maven](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml/badge.svg?branch=master)](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml)  
 [![GitHub last commit](https://img.shields.io/github/last-commit/fransjacobs/model-railway)]()
+[![Build and publish release](https://github.com/fransjacobs/model-railway/actions/workflows/release.yml/badge.svg)](https://github.com/fransjacobs/model-railway/actions/workflows/release.yml)
 
 ## 🚂 About
 
