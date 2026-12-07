@@ -33,6 +33,7 @@ import jcs.entities.TileBean;
 import jcs.ui.layout.tiles.Tile;
 import jcs.ui.layout.tiles.TileCache;
 import jcs.ui.layout.tiles.TileModel;
+import jcs.ui.util.LayoutColorPalette;
 import org.tinylog.Logger;
 
 public class SwitchUI extends TileUI implements MouseListener, MouseMotionListener {
@@ -128,17 +129,18 @@ public class SwitchUI extends TileUI implements MouseListener, MouseMotionListen
     if (accessoryValue == null) {
       accessoryValue = AccessoryBean.AccessoryValue.OFF;
     }
-    if(model.getAccessory() != null) {
-      Logger.trace(tile.getId()+", Accessory "+model.getAccessory().getId()+" value "+accessoryValue);
-    }  
+//    if(model.getAccessory() != null) {
+//      Logger.trace(tile.getId()+", Accessory "+model.getAccessory().getId()+" value "+accessoryValue);
+//    }  
+    LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
     switch (accessoryValue) {
       case RED -> {
         renderStraight(g2, trackColor, c);
-        renderDiagonal(g2, Color.red, c);
+        renderDiagonal(g2, colors.turnoutRedColor(), c);
       }
       case GREEN -> {
         renderDiagonal(g2, trackColor, c);
-        renderStraight(g2, Color.green, c);
+        renderStraight(g2, colors.turnoutGreenColor(), c);
       }
       default -> {
         renderStraight(g2, trackColor, c);

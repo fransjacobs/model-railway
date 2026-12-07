@@ -32,6 +32,7 @@ import static jcs.entities.AccessoryBean.AccessoryValue.RED;
 import jcs.ui.layout.tiles.Tile;
 import jcs.ui.layout.tiles.TileCache;
 import jcs.ui.layout.tiles.TileModel;
+import jcs.ui.util.LayoutColorPalette;
 import org.tinylog.Logger;
 
 public class ThreeWaySwitchUI extends TileUI implements MouseListener, MouseMotionListener {
@@ -80,7 +81,7 @@ public class ThreeWaySwitchUI extends TileUI implements MouseListener, MouseMoti
   }
 
   protected void renderRouteDiagonalSouth(Graphics2D g2, Color color, JComponent c) {
-    Tile tile = (Tile) c;
+    //Tile tile = (Tile) c;
 
     int[] xPoints = new int[]{400, 400, 190, 210};
     int[] yPoints = new int[]{190, 210, 0, 0};
@@ -91,7 +92,7 @@ public class ThreeWaySwitchUI extends TileUI implements MouseListener, MouseMoti
   }
 
   protected void renderDiagonalNorth(Graphics2D g2, Color color, JComponent c) {
-    Tile tile = (Tile) c;
+    //Tile tile = (Tile) c;
     int[] xPoints = new int[]{400, 400, 170, 230};
     int[] yPoints = new int[]{170, 230, 0, 0};
 
@@ -101,7 +102,7 @@ public class ThreeWaySwitchUI extends TileUI implements MouseListener, MouseMoti
   }
 
   protected void renderRouteDiagonalNorth(Graphics2D g2, Color color, JComponent c) {
-    Tile tile = (Tile) c;
+    //Tile tile = (Tile) c;
     int[] xPoints = new int[]{400, 400, 190, 210};
     int[] yPoints = new int[]{210, 190, 400, 400};
 
@@ -131,22 +132,23 @@ public class ThreeWaySwitchUI extends TileUI implements MouseListener, MouseMoti
     if (accessoryValue == null) {
       accessoryValue = AccessoryBean.AccessoryValue.OFF;
     }
-    if (model.getAccessory() != null) {
-      Logger.trace(tile.getId() + ", Accessory " + model.getAccessory().getId() + " value " + accessoryValue);
-    }
+//    if (model.getAccessory() != null) {
+//      Logger.trace(tile.getId() + ", Accessory " + model.getAccessory().getId() + " value " + accessoryValue);
+//    }
+    LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
     switch (accessoryValue) {
       case RED -> {
         renderStraight(g2, trackColor, c);
-        renderDiagonalSouth(g2, Color.red, c);
+        renderDiagonalSouth(g2, colors.turnoutRedColor(), c);
         renderDiagonalNorth(g2, trackColor, c);
       }
       case RED2 -> {
         renderStraight(g2, trackColor, c);
         renderDiagonalSouth(g2, trackColor, c);
-        renderDiagonalNorth(g2, Color.red, c);
+        renderDiagonalNorth(g2, colors.turnoutRedColor(), c);
       }
       case GREEN -> {
-        renderStraight(g2, Color.green, c);
+        renderStraight(g2, colors.turnoutGreenColor(), c);
         renderDiagonalSouth(g2, trackColor, c);
         renderDiagonalNorth(g2, trackColor, c);
       }

@@ -628,8 +628,10 @@ public abstract class Tile extends JComponent implements Serializable {
   }
 
   public void setTrackColor(Color trackColor) {
-    if (getUI() != null) {
-      getUI().setTrackColor(trackColor);
+    TileUI tileUI = getUI();
+    if (tileUI != null && !Objects.equals(tileUI.getTrackColor(), trackColor)) {
+      tileUI.setTrackColor(trackColor);
+      markImageDirty();
     }
   }
 
@@ -654,18 +656,6 @@ public abstract class Tile extends JComponent implements Serializable {
   public Orientation getIncomingSide() {
     return model.getIncomingSide();
   }
-
-//  @Deprecated
-//  public Map<Point, Orientation> getNeighborOrientations() {
-//    Map<Point, Orientation> edgeOrientations = new HashMap<>();
-//
-//    Map<Orientation, Point> neighborPoints = getNeighborPoints();
-//
-//    for (Orientation o : Orientation.values()) {
-//      edgeOrientations.put(neighborPoints.get(o), o);
-//    }
-//    return edgeOrientations;
-//  }
 
   public Map<Point, Orientation> getEdgeOrNeighborOrientations(boolean edge) {
     Map<Orientation, Point> orientationPoints;
