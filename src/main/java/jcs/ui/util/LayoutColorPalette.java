@@ -23,7 +23,7 @@ import org.tinylog.Logger;
  * Holds the effective colors used to draw the layout.
  *
  * <p>
- * Colors are published as one immutable snapshot so renderers cannot observe a partially updated palette.</p>
+ * Colors are published as one immutable snapshot.</p>
  */
 public final class LayoutColorPalette {
 
@@ -64,7 +64,8 @@ public final class LayoutColorPalette {
   }
 
   /**
-   * Load saved values from the system properties populated by the persistence service during startup. Missing or invalid values use the defaults.
+   * Load saved values from the system properties populated by the persistence service during startup.<br>
+   * Missing or invalid values use the defaults.
    */
   public void reloadFromSystemProperties() {
     colors = new Colors(

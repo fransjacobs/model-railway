@@ -44,14 +44,13 @@ import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import jcs.commandStation.JCSCommandStation;
 import jcs.commandStation.automation.RailController;
-import jcs.commandStation.events.PowerEvent;
-import jcs.commandStation.events.PowerEventListener;
 import jcs.persistence.PersistenceFactory;
 import jcs.persistence.PersistenceService;
 import jcs.persistence.util.H2DatabaseUtil;
 import jcs.ui.JCSFrame;
 import jcs.ui.splash.JCSSplash;
 import jcs.ui.util.FrameMonitor;
+import jcs.ui.util.LayoutColorPalette;
 import jcs.ui.util.ProcessFactory;
 import jcs.ui.util.UICallback;
 import jcs.util.RunUtil;
@@ -71,7 +70,7 @@ public class JCS {
   private static JCSCommandStation jcsCommandStation;
 
   private static JCSFrame jcsFrame;
-  private static final String version;
+  private static final String VERSION;
 
   private static FileChannel lockChannel;
   private static FileLock appLock;
@@ -79,7 +78,7 @@ public class JCS {
   private static volatile UICallback uiCallback;
 
   static {
-    version = VersionInfo.getVersion();
+    VERSION = VersionInfo.getVersion();
   }
 
   private JCS() {
@@ -125,7 +124,7 @@ public class JCS {
 
       // Prepare for shutdown...
       Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-        Logger.info("JCS " + version + " shutting down...");
+        Logger.info("JCS {} shutting down...", VERSION);
         ProcessFactory.getInstance().shutdown();
       }, "JCS-shutdown"));
 
@@ -151,10 +150,7 @@ public class JCS {
     try {
       System.setProperty("fazecast.jSerialComm.appid", "JCS");
       System.setProperty("jSerialComm.library.randomizeNativeName", "true");
-      
-      //System.setProperty("java.io.tmpdir", "/folder/where/execution/is/allowed")
-
-      Logger.info("Starting JCS Version " + VersionInfo.getDisplayVersion() + " ...");
+      Logger.info("Starting JCS Version {} ...", VersionInfo.getDisplayVersion());
 
       if (GraphicsEnvironment.isHeadless()) {
         Logger.error("This JDK environment is headless, can't start a GUI!");
@@ -225,39 +221,18 @@ public class JCS {
 
       logProgress("Starting JCS Command Station...");
       persistentStore = getPersistenceService();
+      if (persistentStore != null) {
+        // Read layout colors explicitly from the persisted properties. The
+        // palette should not depend on the persistence implementation also
+        // copying every property into System properties as a side effect.
+        loadLayoutColors();
+      }
       jcsCommandStation = getJcsCommandStation();
 
       if (persistentStore != null) {
-//        if ("true".equalsIgnoreCase(System.getProperty("commandStation.autoconnect", "false"))) {
-//          if (jcsCommandStation != null) {
-//            boolean connected = jcsCommandStation.connectInBackground();
-//            if (connected) {
-//              logProgress("Connected with Command Station...");
-//
-//              boolean power = jcsCommandStation.isPowerOn();
-//              logProgress("Track Power is " + (power ? "on" : "off"));
-//              Logger.info("Track Power is " + (power ? "on" : "off"));
-//              jcsCommandStation.addPowerEventListener(new JCS.Powerlistener());
-//            } else {
-//              logProgress("Could NOT connect with Command Station...");
-//            }
-//          } else {
-//            logProgress("NO Default Command Station found...");
-//          }
-//        }
-
         logProgress("Starting UI...");
-
         JCS jcs = JCS.getInstance();
-
         jcs.startGui();
-
-//        //check the connection to the command station
-//        if (!JCS.getJcsCommandStation().isConnected()) {
-//          Logger.info("Not connected to command station...");
-//          //JCS.getJcsCommandStation().connectInBackground();
-//        }
-
       } else {
         Logger.error("Could not obtain a Persistent store. Quitting....");
         logProgress("Error! Can't Obtain a Persistent store!");
@@ -265,11 +240,27 @@ public class JCS {
         splashScreen.close();
         System.exit(0);
       }
-
     } catch (ClassNotFoundException | InstantiationException | IllegalAccessException | UnsupportedLookAndFeelException ex) {
       Logger.error(ex);
     }
+  }
 
+  private static void loadLayoutColors() {
+    String[] colorKeys = {
+      LayoutColorPalette.TRACK_COLOR,
+      LayoutColorPalette.ROUTE_COLOR,
+      LayoutColorPalette.TURNOUT_RED_COLOR,
+      LayoutColorPalette.TURNOUT_GREEN_COLOR
+    };
+
+    for (String key : colorKeys) {
+      jcs.entities.JCSPropertyBean property = persistentStore.getProperty(key);
+      if (property != null && property.getValue() != null) {
+        System.setProperty(key, property.getValue());
+      }
+    }
+
+    LayoutColorPalette.getInstance().reloadFromSystemProperties();
   }
 
   private void startGui() {
@@ -284,7 +275,6 @@ public class JCS {
 
         Taskbar taskbar = Taskbar.getTaskbar();
         try {
-          //BufferedImage img = ImageIO.read(JCS.class.getResource("/media/jcs-train-64.png"));
           BufferedImage img = ImageIO.read(JCS.class.getResource("/media/jcs-train-2-512.png"));
           taskbar.setIconImage(img);
         } catch (final UnsupportedOperationException e) {
@@ -339,21 +329,20 @@ public class JCS {
     splashScreen.close();
   }
 
-  private static class Powerlistener implements PowerEventListener {
-
-    Powerlistener() {
-    }
-
-    @Override
-    public void onPowerChange(PowerEvent event) {
-      if (event.isOverload()) {
-        Logger.warn("Track Power OVERLOAD!");
-      } else {
-        Logger.info("Track Power is " + (event.isPower() ? "on" : "off"));
-      }
-    }
-  }
-
+//  private static class Powerlistener implements PowerEventListener {
+//
+//    Powerlistener() {
+//    }
+//
+//    @Override
+//    public void onPowerChange(PowerEvent event) {
+//      if (event.isOverload()) {
+//        Logger.warn("Track Power OVERLOAD!");
+//      } else {
+//        Logger.info("Track Power is " + (event.isPower() ? "on" : "off"));
+//      }
+//    }
+//  }
   private class JCSQuitHandler implements QuitHandler {
 
     @Override
