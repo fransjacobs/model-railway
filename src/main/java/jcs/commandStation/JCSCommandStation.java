@@ -361,7 +361,7 @@ public class JCSCommandStation {
   }
 
   public final synchronized boolean connect() {
-    boolean decoderControllerConnected = false;
+    boolean decoderControllerConnected;
     boolean alreadyConnected = false;
 
     if (executor.isShutdown()) {
@@ -373,7 +373,7 @@ public class JCSCommandStation {
     if (commandStation != null && decoderController != null) {
       decoderControllerConnected = decoderController.isConnected();
       alreadyConnected = true;
-      Logger.trace(decoderController.getClass().getName() + " already connected...");
+      Logger.trace(decoderController.getClass().getName() + " already connected {} ...", decoderControllerConnected);
     } else {
       commandStation = PersistenceFactory.getService().getDefaultCommandStation();
     }
@@ -522,6 +522,7 @@ public class JCSCommandStation {
     }
 
     if (!decoderControllerConnected) {
+      Logger.debug("Decodercontorller is {} connected ", (decoderControllerConnected ? "" : "not"));
       return false;
     }
 
@@ -542,13 +543,15 @@ public class JCSCommandStation {
       // Both ECoS and Märklin return the resulting POWER STATE from power(),
       // not whether STOP succeeded: false is the expected STOP result.
       boolean stopped;
-      if (decoderController instanceof EsuEcosCommandStationImpl ecos) {
-        stopped = ecos.stopTrackPowerForShutdown();
-      } else if (decoderController instanceof Intellibox2Impl intellibox) {
-        stopped = intellibox.stopTrackPowerForLifecycle();
-      } else {
-        decoderController.power(false);
-        stopped = !decoderController.isPower();
+      switch (decoderController) {
+        case EsuEcosCommandStationImpl ecos ->
+          stopped = ecos.stopTrackPowerForShutdown();
+        case Intellibox2Impl intellibox ->
+          stopped = intellibox.stopTrackPowerForLifecycle();
+        default -> {
+          decoderController.power(false);
+          stopped = !decoderController.isPower();
+        }
       }
       if (!stopped) {
         Logger.warn("Activation STOP could not be confirmed; refusing to activate {}",
@@ -612,61 +615,70 @@ public class JCSCommandStation {
           return false;
         }
       } else if (!(controller instanceof EsuEcosCommandStationImpl)) {
-        controller.power(false);
+        if (controller != null) {
+          controller.power(false);
+        }
       }
 
       // An active locomotive may not be assigned to a layout block. Include
       // all station locomotives, not only JCS's "on track" selection.
       Map<Integer, LocomotiveBean> byAddress = new java.util.LinkedHashMap<>();
-      List<LocomotiveBean> known = controller.getLocomotives();
-      if (known != null) {
-        for (LocomotiveBean locomotive : known) {
-          if (locomotive != null) {
-            byAddress.put(resolveAddress(locomotive), locomotive);
+      if (controller != null) {
+
+        List<LocomotiveBean> known = controller.getLocomotives();
+        if (known != null) {
+          for (LocomotiveBean locomotive : known) {
+            if (locomotive != null) {
+              byAddress.put(resolveAddress(locomotive), locomotive);
+            }
           }
         }
-      }
-      List<LocomotiveBean> onTrack = PersistenceFactory.getService().getOnTrackLocomotives();
-      if (onTrack != null) {
-        for (LocomotiveBean locomotive : onTrack) {
-          if (locomotive != null
-                  && ((controller instanceof EsuEcosCommandStationImpl
-                  && "esu-ecos".equals(locomotive.getCommandStationId()))
-                  || (controller instanceof Intellibox2Impl
-                  && "intellibox2".equals(locomotive.getCommandStationId()))
-                  || (!(controller instanceof EsuEcosCommandStationImpl)
-                  && !(controller instanceof Intellibox2Impl)))) {
-            byAddress.put(resolveAddress(locomotive), locomotive);
+        List<LocomotiveBean> onTrack = PersistenceFactory.getService().getOnTrackLocomotives();
+        if (onTrack != null) {
+          for (LocomotiveBean locomotive : onTrack) {
+            if (locomotive != null
+                    && ((controller instanceof EsuEcosCommandStationImpl
+                    && "esu-ecos".equals(locomotive.getCommandStationId()))
+                    || (controller instanceof Intellibox2Impl
+                    && "intellibox2".equals(locomotive.getCommandStationId()))
+                    || (!(controller instanceof EsuEcosCommandStationImpl)
+                    && !(controller instanceof Intellibox2Impl)))) {
+              byAddress.put(resolveAddress(locomotive), locomotive);
+            }
           }
         }
+        if (controller instanceof EsuEcosCommandStationImpl ecos) {
+          // Different from Märklin: NEVER restore GO after unexpected loss.
+          // Every locomotive speed is checked against a fresh ECoS reply.
+          Logger.warn("ECoS recovery: previous power was {}, leaving track power OFF",
+                  restorePower ? "ON" : "OFF");
+          return ecos.stopLocomotivesForRecovery(new java.util.ArrayList<>(byAddress.keySet()));
+        }
+        if (controller instanceof Intellibox2Impl intellibox) {
+          // Keep the serial station in STOP; do not restore GO on USB reinsertion.
+          // Each zero-speed write must receive an echo before accepting recovery.
+          return intellibox.stopLocomotivesForRecovery(
+                  new java.util.ArrayList<>(byAddress.keySet()));
+        }
+        if (controller instanceof MarklinCentralStationImpl marklin) {
+          // Raw CAN zero-speed commands must also be sent with track power OFF.
+          // MarklinCentralStationImpl.changeVelocity() deliberately gates normal
+          // commands on power, so that API cannot implement STOP -> zero -> GO.
+          return marklin.stopLocomotivesForRecovery(
+                  new java.util.ArrayList<>(byAddress.keySet()), restorePower);
+        }
+        return safelyRestoreAfterReconnect(controller, restorePower,
+                () -> new java.util.ArrayList<>(byAddress.values()), this::resolveAddress);
+      } else {
+        return false;
       }
-      if (controller instanceof EsuEcosCommandStationImpl ecos) {
-        // Different from Märklin: NEVER restore GO after unexpected loss.
-        // Every locomotive speed is checked against a fresh ECoS reply.
-        Logger.warn("ECoS recovery: previous power was {}, leaving track power OFF",
-                restorePower ? "ON" : "OFF");
-        return ecos.stopLocomotivesForRecovery(new java.util.ArrayList<>(byAddress.keySet()));
-      }
-      if (controller instanceof Intellibox2Impl intellibox) {
-        // Keep the serial station in STOP; do not restore GO on USB reinsertion.
-        // Each zero-speed write must receive an echo before accepting recovery.
-        return intellibox.stopLocomotivesForRecovery(
-                new java.util.ArrayList<>(byAddress.keySet()));
-      }
-      if (controller instanceof MarklinCentralStationImpl marklin) {
-        // Raw CAN zero-speed commands must also be sent with track power OFF.
-        // MarklinCentralStationImpl.changeVelocity() deliberately gates normal
-        // commands on power, so that API cannot implement STOP -> zero -> GO.
-        return marklin.stopLocomotivesForRecovery(
-                new java.util.ArrayList<>(byAddress.keySet()), restorePower);
-      }
-      return safelyRestoreAfterReconnect(controller, restorePower,
-              () -> new java.util.ArrayList<>(byAddress.values()), this::resolveAddress);
     } catch (RuntimeException ex) {
       Logger.error("Unable to enumerate locomotives for reconnect safety: {}", ex.getMessage());
       // Never enable power after a failed recovery.
       try {
-        controller.power(false);
+        if (controller != null) {
+          controller.power(false);
+        }
       } catch (RuntimeException stopEx) {
         Logger.error("Emergency recovery STOP failed: {}", stopEx.getMessage());
       }
@@ -675,7 +687,9 @@ public class JCSCommandStation {
   }
 
   /**
-   * Package-visible for regression tests. This order is deliberate: STOP -> zero speeds -> optional GO -> zero speeds. No work is submitted to the disposable JCS-WORKER executor.
+   * Package-visible for regression tests.<br>
+   * This order is deliberate: STOP -> zero speeds -> optional GO -> zero speeds.<br>
+   * No work is submitted to the disposable JCS-WORKER executor.
    */
   static boolean safelyRestoreAfterReconnect(
           DecoderController controller,
@@ -895,13 +909,15 @@ public class JCSCommandStation {
           Logger.warn("Shutdown STOP not confirmed: command station unavailable");
         } else {
           boolean stopped;
-          if (controller instanceof EsuEcosCommandStationImpl ecos) {
-            stopped = ecos.stopTrackPowerForShutdown();
-          } else if (controller instanceof Intellibox2Impl intellibox) {
-            stopped = intellibox.stopTrackPowerForLifecycle();
-          } else {
-            controller.power(false);
-            stopped = controller.isConnected() && !controller.isPower();
+          switch (controller) {
+            case EsuEcosCommandStationImpl ecos ->
+              stopped = ecos.stopTrackPowerForShutdown();
+            case Intellibox2Impl intellibox ->
+              stopped = intellibox.stopTrackPowerForLifecycle();
+            default -> {
+              controller.power(false);
+              stopped = controller.isConnected() && !controller.isPower();
+            }
           }
           if (stopped) {
             Logger.info("Shutdown track STOP confirmed before disconnect");
@@ -1206,13 +1222,7 @@ public class JCSCommandStation {
   private int resolveAddress(LocomotiveBean locomotive) {
     int address;
 
-    if ("marklin.cs".equals(locomotive.getCommandStationId())
-            || "esu-ecos".equals(locomotive.getCommandStationId())) {
-      address = locomotive.getId().intValue();
-    } else if ("intellibox2".equals(locomotive.getCommandStationId())) {
-      // LocoNet uses decoder addresses; DB IDs are not LocoNet addresses.
-      address = locomotive.getAddress();
-    } else {
+    if (null == locomotive.getCommandStationId()) {
       //TODO: check this probably not needed anymore
       if (supportedProtocols.size() == 1) {
         address = locomotive.getAddress();
@@ -1221,6 +1231,25 @@ public class JCSCommandStation {
           address = locomotive.getUid().intValue();
         } else {
           address = locomotive.getId().intValue();
+        }
+      }
+    } else {
+      switch (locomotive.getCommandStationId()) {
+        case "marklin.cs", "esu-ecos" ->
+          address = locomotive.getId().intValue();
+        case "intellibox2" -> // LocoNet uses decoder addresses; DB IDs are not LocoNet addresses.
+          address = locomotive.getAddress();
+        default -> {
+          //TODO: check this probably not needed anymore
+          if (supportedProtocols.size() == 1) {
+            address = locomotive.getAddress();
+          } else {
+            if (locomotive.getUid() != null) {
+              address = locomotive.getUid().intValue();
+            } else {
+              address = locomotive.getId().intValue();
+            }
+          }
         }
       }
     }

@@ -86,7 +86,6 @@ import jcs.persistence.util.Backup;
 import jcs.ui.settings.DrivewaySettingsDialog;
 import jcs.ui.settings.LayoutColorSettingDialog;
 import jcs.ui.settings.StationSettingsDialog;
-import jcs.util.Ping;
 
 /**
  * JCS Main Frame
@@ -1165,48 +1164,6 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     }
     return false;
   }
-
-//  @Deprecated
-//  public void connect_old(boolean connect) {
-//    boolean connected = false;
-//    if (JCS.getJcsCommandStation() != null) {
-//      if (connect) {
-//
-//        String ip = JCS.getJcsCommandStation().getCommandStationBean().getIpAddress();
-//        String name = JCS.getJcsCommandStation().getCommandStationBean().getDescription();
-//
-//        executor.execute(() -> {
-//          boolean reachable = Ping.isReachable(ip);
-//          SwingUtilities.invokeLater(() -> {
-//            if (!reachable) {
-//              Logger.debug("Can't reach ip " + ip + "...");
-//              JOptionPane.showMessageDialog(this, "Can't connect to " + name + ", " + ip + " is not reachable.", "Can't Connect", JOptionPane.ERROR_MESSAGE, null);
-//              return;
-//            }
-//            JCS.getJcsCommandStation().connectInBackground();
-//          });
-//        });
-//
-//        InfoBean info = JCS.getJcsCommandStation().getCommandStationInfo();
-//        connected = JCS.getJcsCommandStation().isConnected();
-//
-//        if (info != null && connected) {
-//          powerButton.setSelected(JCS.getJcsCommandStation().isPowerOn());
-//        } else {
-//          powerButton.setSelected(JCS.getJcsCommandStation().isPowerOn());
-//        }
-//      } else {
-//        // Also cancel lifecycle retries when the station is offline.
-//        JCS.getJcsCommandStation().disconnect();
-//      }
-//    }
-//
-//    powerButton.setEnabled(connect && connected);
-//    showFeedbackMonitorBtn.setEnabled(connect && connected);
-//
-//    showVNCBtn.setEnabled(connect && connected);
-//    setControllerProperties();
-//  }
 
     private void showHomeActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showHomeActionPerformed
       showLayoutControlPanel();
