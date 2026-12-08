@@ -138,7 +138,7 @@ public class PropertySettingsPanel extends JPanel {
     });
     propertiesTableScrollPane.setViewportView(propertiesTable);
 
-    centerPanel.add(propertiesTableScrollPane, BorderLayout.PAGE_START);
+    centerPanel.add(propertiesTableScrollPane, BorderLayout.CENTER);
 
     add(centerPanel, BorderLayout.CENTER);
 

@@ -38,8 +38,8 @@ import jcs.ui.layout.tiles.LayoutScale;
 import static jcs.ui.layout.tiles.LayoutScale.GRID;
 import jcs.ui.layout.tiles.Tile;
 import static jcs.ui.layout.tiles.Tile.DEFAULT_BACKGROUND_COLOR;
-import static jcs.ui.layout.tiles.Tile.DEFAULT_TRACK_COLOR;
 import jcs.ui.layout.tiles.TileModel;
+import jcs.ui.util.LayoutColorPalette;
 import jcs.ui.util.ImageUtil;
 import org.tinylog.Logger;
 
@@ -74,8 +74,9 @@ public abstract class TileUI extends ComponentUI {
 
   protected TileUI() {
     this.backgroundColor = DEFAULT_BACKGROUND_COLOR;
-    this.trackColor = DEFAULT_TRACK_COLOR;
-    this.trackRouteColor = Tile.DEFAULT_ROUTE_TRACK_COLOR;
+    LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
+    this.trackColor = colors.trackColor();
+    this.trackRouteColor = colors.routeColor();
   }
 
   protected BufferedImage getOrCreateImage() {
@@ -125,7 +126,8 @@ public abstract class TileUI extends ComponentUI {
   abstract void renderTileRoute(Graphics2D g2d, JComponent c);
 
   /**
-   * Pre-renders the tile image on any thread without touching Swing component state. Safe to call from a worker thread as long as the tile model is not concurrently mutated.
+   * Pre-renders the tile image on any thread without touching Swing component state.<br>
+   * Safe to call from a worker thread as long as the tile model is not concurrently mutated.
    *
    * @param c
    */
@@ -163,7 +165,10 @@ public abstract class TileUI extends ComponentUI {
   }
 
   public void setTrackColor(Color trackColor) {
-    this.trackColor = trackColor;
+    if (!java.util.Objects.equals(this.trackColor, trackColor)) {
+      this.trackColor = trackColor;
+      markImageDirty();
+    }
   }
 
   public Color getTrackRouteColor() {
@@ -171,7 +176,10 @@ public abstract class TileUI extends ComponentUI {
   }
 
   public void setTrackRouteColor(Color trackRouteColor) {
-    this.trackRouteColor = trackRouteColor;
+    if (!java.util.Objects.equals(this.trackRouteColor, trackRouteColor)) {
+      this.trackRouteColor = trackRouteColor;
+      markImageDirty();
+    }
   }
 
   public BufferedImage getTileImage() {

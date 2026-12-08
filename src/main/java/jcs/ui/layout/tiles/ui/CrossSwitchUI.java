@@ -22,21 +22,24 @@ import java.awt.Graphics2D;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
+import java.awt.geom.Path2D;
 import java.awt.geom.Ellipse2D;
 import javax.swing.JComponent;
 import javax.swing.plaf.ComponentUI;
 import jcs.commandStation.events.AccessoryEvent;
 import jcs.entities.AccessoryBean;
-import static jcs.entities.AccessoryBean.AccessoryValue.GREEN;
-import static jcs.entities.AccessoryBean.AccessoryValue.RED;
 import jcs.entities.TileBean;
 import jcs.entities.TileBean.Direction;
-import jcs.ui.layout.tiles.CrossSwitch;
 import jcs.ui.layout.tiles.Tile;
 import jcs.ui.layout.tiles.TileCache;
 import jcs.ui.layout.tiles.TileModel;
+import jcs.ui.util.LayoutColorPalette;
 
 public class CrossSwitchUI extends TileUI implements MouseListener, MouseMotionListener {
+
+  private static final int TRACK_BAND_WIDTH = 60;
+  private static final int DIAGONAL_BAND_WIDTH = (int) Math.round(TRACK_BAND_WIDTH * Math.sqrt(2.0));
+  private static final int RED_INLAY_WIDTH = 24;
 
   public CrossSwitchUI() {
 
@@ -105,19 +108,22 @@ public class CrossSwitchUI extends TileUI implements MouseListener, MouseMotionL
   }
 
   protected void renderDiagonal(Graphics2D g2, Color color, JComponent c) {
+    renderDiagonal(g2, color, c, DIAGONAL_BAND_WIDTH);
+  }
+
+  private void renderDiagonal(Graphics2D g2, Color color, JComponent c, int bandWidth) {
     Tile tile = (Tile) c;
     TileBean.Direction direction = tile.getDirection();
 
     int[] xPoints, yPoints;
+    int halfWidth = bandWidth / 2;
     if (TileBean.Direction.RIGHT.equals(direction)) {
-      // \\
-      //  \
-      xPoints = new int[]{170, 230, 390, 330};
+      // North-to-east diagonal band.
+      xPoints = new int[]{200 - halfWidth, 200 + halfWidth, 360 + halfWidth, 360 - halfWidth};
       yPoints = new int[]{0, 0, 160, 160};
     } else {
-      //  //
-      //  /
-      xPoints = new int[]{570, 630, 470, 410};
+      // North-to-west diagonal band.
+      xPoints = new int[]{600 - halfWidth, 600 + halfWidth, 440 + halfWidth, 440 - halfWidth};
       yPoints = new int[]{0, 0, 160, 160};
     }
 
@@ -149,25 +155,64 @@ public class CrossSwitchUI extends TileUI implements MouseListener, MouseMotionL
   }
 
   protected void renderDiagonal2(Graphics2D g2, Color color, JComponent c) {
+    renderDiagonal2(g2, color, c, DIAGONAL_BAND_WIDTH);
+  }
+
+  private void renderDiagonal2(Graphics2D g2, Color color, JComponent c, int bandWidth) {
     Tile tile = (Tile) c;
     TileBean.Direction direction = tile.getDirection();
 
     int[] xPoints, yPoints;
+    int halfWidth = bandWidth / 2;
     if (TileBean.Direction.RIGHT.equals(direction)) {
-      //  \
-      //  \\
-      xPoints = new int[]{400, 460, 630, 570};
+      // West-to-south diagonal band.
+      xPoints = new int[]{430 - halfWidth, 430 + halfWidth, 600 + halfWidth, 600 - halfWidth};
       yPoints = new int[]{240, 240, 400, 400};
     } else {
-      //   /
-      //  //
-      xPoints = new int[]{400, 340, 170, 230};
+      // East-to-south diagonal band.
+      xPoints = new int[]{370 + halfWidth, 370 - halfWidth, 200 - halfWidth, 200 + halfWidth};
       yPoints = new int[]{240, 240, 400, 400};
     }
 
     g2.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     g2.setPaint(color);
     g2.fillPolygon(xPoints, yPoints, xPoints.length);
+  }
+
+  private void renderRedInlays(Graphics2D g2, JComponent c, Color redColor) {
+    boolean right = Direction.RIGHT == ((Tile) c).getDirection();
+    Path2D upperRoute = new Path2D.Double();
+    Path2D lowerRoute = new Path2D.Double();
+
+    if (right) {
+      // North-to-east and west-to-south. Their horizontal inlays sit on
+      // opposite edges of the gray track bed.
+      upperRoute.moveTo(200, 0);
+      upperRoute.lineTo(360, 160);
+      upperRoute.lineTo(400, 184);
+      upperRoute.lineTo(800, 184);
+
+      lowerRoute.moveTo(0, 216);
+      lowerRoute.lineTo(400, 216);
+      lowerRoute.lineTo(430, 240);
+      lowerRoute.lineTo(600, 400);
+    } else {
+      // Mirrored north-to-west and east-to-south paths.
+      upperRoute.moveTo(600, 0);
+      upperRoute.lineTo(440, 160);
+      upperRoute.lineTo(400, 184);
+      upperRoute.lineTo(0, 184);
+
+      lowerRoute.moveTo(800, 216);
+      lowerRoute.lineTo(400, 216);
+      lowerRoute.lineTo(370, 240);
+      lowerRoute.lineTo(200, 400);
+    }
+
+    g2.setPaint(redColor);
+    g2.setStroke(new BasicStroke(RED_INLAY_WIDTH, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    g2.draw(upperRoute);
+    g2.draw(lowerRoute);
   }
 
   protected void renderRouteDiagonal2(Graphics2D g2, Color color, JComponent c) {
@@ -202,28 +247,27 @@ public class CrossSwitchUI extends TileUI implements MouseListener, MouseMotionL
       accessoryValue = AccessoryBean.AccessoryValue.OFF;
     }
 
+    LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
     switch (accessoryValue) {
       case RED -> {
-        if (Direction.RIGHT == tile.getDirection()) {
-          renderStraight(g2, CrossSwitch.DARK_RED);
-          renderDiagonal2(g2, CrossSwitch.DARK_RED, c);
+        // Keep the full track bed gray and draw the selected routes as a
+        // narrower red inlay. The geometry shows the connections without
+        // relying on different shades of red.
+        renderStraight(g2, trackColor);
+        renderStraight2(g2, trackColor);
+        renderDiagonal(g2, trackColor, c);
+        renderDiagonal2(g2, trackColor, c);
 
-          renderStraight2(g2, CrossSwitch.LIGHT_RED);
-          renderDiagonal(g2, CrossSwitch.LIGHT_RED, c);
-        } else {
-          renderStraight(g2, CrossSwitch.DARK_RED);
-          renderDiagonal(g2, CrossSwitch.DARK_RED, c);
-
-          renderStraight2(g2, CrossSwitch.LIGHT_RED);
-          renderDiagonal2(g2, CrossSwitch.LIGHT_RED, c);
-        }
+        renderRedInlays(g2, c, colors.turnoutRedColor());
       }
       case GREEN -> {
-        renderDiagonal(g2, CrossSwitch.VERY_LIGHT_GREEN, c);
-        renderDiagonal2(g2, CrossSwitch.VERY_LIGHT_GREEN, c);
+        // The diagonal polygons use a wider horizontal span to give them the
+        // same perpendicular thickness as the horizontal track bands.
+        renderDiagonal(g2, colors.turnoutGreenColor(), c);
+        renderDiagonal2(g2, colors.turnoutGreenColor(), c);
 
-        renderStraight(g2, CrossSwitch.DARK_GREEN);
-        renderStraight2(g2, CrossSwitch.DARK_GREEN);
+        renderStraight(g2, colors.turnoutGreenColor());
+        renderStraight2(g2, colors.turnoutGreenColor());
       }
       default -> {
         renderStraight(g2, trackColor);

@@ -241,62 +241,71 @@
             <Property name="name" type="java.lang.String" value="settingsMenu" noResource="true"/>
           </Properties>
           <SubComponents>
-            <MenuItem class="javax.swing.JMenuItem" name="showLocosMI">
-              <Properties>
-                <Property name="toolTipText" type="java.lang.String" value="Locomotive settings"/>
-                <Property name="label" type="java.lang.String" value="Locomotives"/>
-                <Property name="name" type="java.lang.String" value="showLocosMI" noResource="true"/>
-              </Properties>
-              <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showLocosMIActionPerformed"/>
-              </Events>
-            </MenuItem>
-            <MenuItem class="javax.swing.JMenuItem" name="showAccessoryMI">
-              <Properties>
-                <Property name="text" type="java.lang.String" value="Accessories"/>
-                <Property name="toolTipText" type="java.lang.String" value="Accessory Settings"/>
-                <Property name="name" type="java.lang.String" value="showAccessoryMI" noResource="true"/>
-              </Properties>
-              <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showAccessoryMIActionPerformed"/>
-              </Events>
-            </MenuItem>
-            <MenuItem class="javax.swing.JMenuItem" name="showDrivewaysMI">
-              <Properties>
-                <Property name="text" type="java.lang.String" value="Driveways"/>
-                <Property name="name" type="java.lang.String" value="showDrivewaysMI" noResource="true"/>
-              </Properties>
-              <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showDrivewaysMIActionPerformed"/>
-              </Events>
-            </MenuItem>
-            <MenuItem class="javax.swing.JMenuItem" name="showCommandStationsMI">
+            <MenuItem class="javax.swing.JMenuItem" name="commandStationsMI">
               <Properties>
                 <Property name="text" type="java.lang.String" value="Command Stations"/>
                 <Property name="toolTipText" type="java.lang.String" value="Commans Station Settings"/>
-                <Property name="name" type="java.lang.String" value="showCommandStationsMI" noResource="true"/>
+                <Property name="name" type="java.lang.String" value="commandStationsMI" noResource="true"/>
               </Properties>
               <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showCommandStationsMIActionPerformed"/>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="commandStationsMIActionPerformed"/>
               </Events>
             </MenuItem>
-            <MenuItem class="javax.swing.JMenuItem" name="showPropertiesMI">
+            <MenuItem class="javax.swing.JMenuItem" name="locosMI">
+              <Properties>
+                <Property name="toolTipText" type="java.lang.String" value="Locomotive settings"/>
+                <Property name="label" type="java.lang.String" value="Locomotives"/>
+                <Property name="name" type="java.lang.String" value="locosMI" noResource="true"/>
+              </Properties>
+              <Events>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="locosMIActionPerformed"/>
+              </Events>
+            </MenuItem>
+            <MenuItem class="javax.swing.JMenuItem" name="accessoriesMI">
+              <Properties>
+                <Property name="text" type="java.lang.String" value="Accessories"/>
+                <Property name="toolTipText" type="java.lang.String" value="Accessory Settings"/>
+                <Property name="name" type="java.lang.String" value="accessoriesMI" noResource="true"/>
+              </Properties>
+              <Events>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="accessoriesMIActionPerformed"/>
+              </Events>
+            </MenuItem>
+            <MenuItem class="javax.swing.JMenuItem" name="stationsMI">
+              <Properties>
+                <Property name="text" type="java.lang.String" value="Stations"/>
+                <Property name="name" type="java.lang.String" value="stationsMI" noResource="true"/>
+              </Properties>
+              <Events>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="stationsMIActionPerformed"/>
+              </Events>
+            </MenuItem>
+            <MenuItem class="javax.swing.JMenuItem" name="drivewaysMI">
+              <Properties>
+                <Property name="text" type="java.lang.String" value="Driveways"/>
+                <Property name="name" type="java.lang.String" value="drivewaysMI" noResource="true"/>
+              </Properties>
+              <Events>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="drivewaysMIActionPerformed"/>
+              </Events>
+            </MenuItem>
+            <MenuItem class="javax.swing.JMenuItem" name="colorsMI">
+              <Properties>
+                <Property name="text" type="java.lang.String" value="Colors"/>
+                <Property name="name" type="java.lang.String" value="colorsMI" noResource="true"/>
+              </Properties>
+              <Events>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="colorsMIActionPerformed"/>
+              </Events>
+            </MenuItem>
+            <MenuItem class="javax.swing.JMenuItem" name="propertiesMI">
               <Properties>
                 <Property name="text" type="java.lang.String" value="Properties"/>
                 <Property name="toolTipText" type="java.lang.String" value="Property Settings"/>
-                <Property name="name" type="java.lang.String" value="showPropertiesMI" noResource="true"/>
+                <Property name="name" type="java.lang.String" value="propertiesMI" noResource="true"/>
               </Properties>
               <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showPropertiesMIActionPerformed"/>
-              </Events>
-            </MenuItem>
-            <MenuItem class="javax.swing.JMenuItem" name="showStationsMI">
-              <Properties>
-                <Property name="text" type="java.lang.String" value="Stations"/>
-                <Property name="name" type="java.lang.String" value="showStationsMI" noResource="true"/>
-              </Properties>
-              <Events>
-                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="showStationsMIActionPerformed"/>
+                <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="propertiesMIActionPerformed"/>
               </Events>
             </MenuItem>
           </SubComponents>

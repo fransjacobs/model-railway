@@ -25,6 +25,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.SwingUtilities;
 import jcs.JCS;
 import jcs.commandStation.events.AccessoryEvent;
 import jcs.commandStation.events.AccessoryEventListener;
@@ -48,6 +49,7 @@ import jcs.entities.BlockBean;
 import static jcs.entities.TileBean.TileType.CROSS_SWITCH;
 import jcs.persistence.PersistenceService;
 import static jcs.ui.layout.tiles.LayoutScale.GRID;
+import jcs.ui.util.LayoutColorPalette;
 
 /**
  * Factory object to create Tiles and cache pointMap
@@ -425,6 +427,27 @@ public class TileCache {
 
   public static List<Tile> getTiles() {
     return new ArrayList<>(idMap.values());
+  }
+
+  /**
+   * Apply the current palette's track colors to cached tiles and regenerate their cached images on the Swing event thread.
+   */
+  public static void refreshColors() {
+    Runnable refresh = () -> {
+      LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
+      for (Tile tile : getTiles()) {
+        tile.setTrackColor(colors.trackColor());
+        tile.setTrackRouteColor(colors.routeColor());
+        tile.markImageDirty();
+        tile.repaint();
+      }
+    };
+
+    if (SwingUtilities.isEventDispatchThread()) {
+      refresh.run();
+    } else {
+      SwingUtilities.invokeLater(refresh);
+    }
   }
 
   static void deRegisterListeners() {

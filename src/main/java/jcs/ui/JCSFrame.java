@@ -84,8 +84,8 @@ import jcs.commandStation.events.ConnectionEventListener;
 import jcs.commandStation.events.PowerEventListener;
 import jcs.persistence.util.Backup;
 import jcs.ui.settings.DrivewaySettingsDialog;
+import jcs.ui.settings.LayoutColorSettingDialog;
 import jcs.ui.settings.StationSettingsDialog;
-import jcs.util.Ping;
 
 /**
  * JCS Main Frame
@@ -105,6 +105,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
   private CommandStationDialog commandStationDialog;
   private PropertiesDialog propertiesDialog;
   private StationSettingsDialog stationSettingsDialog;
+  private LayoutColorSettingDialog layoutColorSettingDialog;
 
   private SettingsDialog settingsDialog;
 
@@ -222,20 +223,19 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     card.show(centerPanel, "layoutPanel");
     editMode = false;
 
-    this.autoPilotBtn.setVisible(true);
-    this.autoPilotBtn.setEnabled(true);
-    this.startAllLocsBtn.setVisible(true);
-    this.startAllLocsBtn.setEnabled(true);
+    autoPilotBtn.setVisible(true);
+    autoPilotBtn.setEnabled(true);
+    startAllLocsBtn.setVisible(true);
+    startAllLocsBtn.setEnabled(true);
 
     if (autoPilotBtn.isSelected()) {
       dispatcherStatusPanel.showDispatcherTab();
     } else {
       dispatcherStatusPanel.showLocomotiveTab();
     }
+
     layoutPanel.setReadOnly(!editMode);
-
     showGridBtn.setIcon(new ImageIcon(getClass().getResource(LayoutPanel.GRID_0)));
-
   }
 
   private void showLayoutEditPanel() {
@@ -262,7 +262,6 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
         showGridBtn.setIcon(new ImageIcon(getClass().getResource(LayoutPanel.GRID_2)));
       }
     }
-
   }
 
   private void showLocomotives() {
@@ -292,6 +291,15 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
       drivewaySettingsDialog.setLocationRelativeTo(null);
     }
     drivewaySettingsDialog.setVisible(true);
+  }
+
+  private void showLayouColorSettings() {
+    if (layoutColorSettingDialog == null) {
+      layoutColorSettingDialog = new LayoutColorSettingDialog(this, true);
+      layoutColorSettingDialog.pack();
+      layoutColorSettingDialog.setLocationRelativeTo(null);
+    }
+    layoutColorSettingDialog.setVisible(true);
   }
 
   private void showStations() {
@@ -328,6 +336,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
               "Automode active", JOptionPane.WARNING_MESSAGE);
       return;
     }
+
     if (commandStationDialog == null) {
       commandStationDialog = new CommandStationDialog(this, true);
       commandStationDialog.pack();
@@ -470,12 +479,13 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     showSensorMonitor = new JMenuItem();
     showRoutesMI = new JMenuItem();
     settingsMenu = new JMenu();
-    showLocosMI = new JMenuItem();
-    showAccessoryMI = new JMenuItem();
-    showDrivewaysMI = new JMenuItem();
-    showCommandStationsMI = new JMenuItem();
-    showPropertiesMI = new JMenuItem();
-    showStationsMI = new JMenuItem();
+    commandStationsMI = new JMenuItem();
+    locosMI = new JMenuItem();
+    accessoriesMI = new JMenuItem();
+    stationsMI = new JMenuItem();
+    drivewaysMI = new JMenuItem();
+    colorsMI = new JMenuItem();
+    propertiesMI = new JMenuItem();
     helpMenu = new JMenu();
     aboutMI = new JMenuItem();
 
@@ -1001,63 +1011,72 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     settingsMenu.setText("Settings");
     settingsMenu.setName("settingsMenu"); // NOI18N
 
-    showLocosMI.setToolTipText("Locomotive settings");
-    showLocosMI.setLabel("Locomotives");
-    showLocosMI.setName("showLocosMI"); // NOI18N
-    showLocosMI.addActionListener(new ActionListener() {
+    commandStationsMI.setText("Command Stations");
+    commandStationsMI.setToolTipText("Commans Station Settings");
+    commandStationsMI.setName("commandStationsMI"); // NOI18N
+    commandStationsMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showLocosMIActionPerformed(evt);
+        commandStationsMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showLocosMI);
+    settingsMenu.add(commandStationsMI);
 
-    showAccessoryMI.setText("Accessories");
-    showAccessoryMI.setToolTipText("Accessory Settings");
-    showAccessoryMI.setName("showAccessoryMI"); // NOI18N
-    showAccessoryMI.addActionListener(new ActionListener() {
+    locosMI.setToolTipText("Locomotive settings");
+    locosMI.setLabel("Locomotives");
+    locosMI.setName("locosMI"); // NOI18N
+    locosMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showAccessoryMIActionPerformed(evt);
+        locosMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showAccessoryMI);
+    settingsMenu.add(locosMI);
 
-    showDrivewaysMI.setText("Driveways");
-    showDrivewaysMI.setName("showDrivewaysMI"); // NOI18N
-    showDrivewaysMI.addActionListener(new ActionListener() {
+    accessoriesMI.setText("Accessories");
+    accessoriesMI.setToolTipText("Accessory Settings");
+    accessoriesMI.setName("accessoriesMI"); // NOI18N
+    accessoriesMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showDrivewaysMIActionPerformed(evt);
+        accessoriesMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showDrivewaysMI);
+    settingsMenu.add(accessoriesMI);
 
-    showCommandStationsMI.setText("Command Stations");
-    showCommandStationsMI.setToolTipText("Commans Station Settings");
-    showCommandStationsMI.setName("showCommandStationsMI"); // NOI18N
-    showCommandStationsMI.addActionListener(new ActionListener() {
+    stationsMI.setText("Stations");
+    stationsMI.setName("stationsMI"); // NOI18N
+    stationsMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showCommandStationsMIActionPerformed(evt);
+        stationsMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showCommandStationsMI);
+    settingsMenu.add(stationsMI);
 
-    showPropertiesMI.setText("Properties");
-    showPropertiesMI.setToolTipText("Property Settings");
-    showPropertiesMI.setName("showPropertiesMI"); // NOI18N
-    showPropertiesMI.addActionListener(new ActionListener() {
+    drivewaysMI.setText("Driveways");
+    drivewaysMI.setName("drivewaysMI"); // NOI18N
+    drivewaysMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showPropertiesMIActionPerformed(evt);
+        drivewaysMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showPropertiesMI);
+    settingsMenu.add(drivewaysMI);
 
-    showStationsMI.setText("Stations");
-    showStationsMI.setName("showStationsMI"); // NOI18N
-    showStationsMI.addActionListener(new ActionListener() {
+    colorsMI.setText("Colors");
+    colorsMI.setName("colorsMI"); // NOI18N
+    colorsMI.addActionListener(new ActionListener() {
       public void actionPerformed(ActionEvent evt) {
-        showStationsMIActionPerformed(evt);
+        colorsMIActionPerformed(evt);
       }
     });
-    settingsMenu.add(showStationsMI);
+    settingsMenu.add(colorsMI);
+
+    propertiesMI.setText("Properties");
+    propertiesMI.setToolTipText("Property Settings");
+    propertiesMI.setName("propertiesMI"); // NOI18N
+    propertiesMI.addActionListener(new ActionListener() {
+      public void actionPerformed(ActionEvent evt) {
+        propertiesMIActionPerformed(evt);
+      }
+    });
+    settingsMenu.add(propertiesMI);
 
     jcsMenuBar.add(settingsMenu);
 
@@ -1081,9 +1100,9 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     setLocationRelativeTo(null);
   }// </editor-fold>//GEN-END:initComponents
 
-    private void showLocosMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showLocosMIActionPerformed
+    private void locosMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_locosMIActionPerformed
       showLocomotives();
-    }//GEN-LAST:event_showLocosMIActionPerformed
+    }//GEN-LAST:event_locosMIActionPerformed
 
     private void showKeyboardBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showKeyboardBtnActionPerformed
       showKeyboards();
@@ -1146,47 +1165,6 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     return false;
   }
 
-  public void connect(boolean connect) {
-    boolean connected = false;
-    if (JCS.getJcsCommandStation() != null) {
-      if (connect) {
-
-        String ip = JCS.getJcsCommandStation().getCommandStationBean().getIpAddress();
-        String name = JCS.getJcsCommandStation().getCommandStationBean().getDescription();
-
-        executor.execute(() -> {
-          boolean reachable = Ping.isReachable(ip);
-          SwingUtilities.invokeLater(() -> {
-            if (!reachable) {
-              Logger.debug("Can't reach ip " + ip + "...");
-              JOptionPane.showMessageDialog(this, "Can't connect to " + name + ", " + ip + " is not reachable.", "Can't Connect", JOptionPane.ERROR_MESSAGE, null);
-              return;
-            }
-            JCS.getJcsCommandStation().connectInBackground();
-          });
-        });
-
-        InfoBean info = JCS.getJcsCommandStation().getCommandStationInfo();
-        connected = JCS.getJcsCommandStation().isConnected();
-
-        if (info != null && connected) {
-          powerButton.setSelected(JCS.getJcsCommandStation().isPowerOn());
-        } else {
-          powerButton.setSelected(JCS.getJcsCommandStation().isPowerOn());
-        }
-      } else {
-        // Also cancel lifecycle retries when the station is offline.
-        JCS.getJcsCommandStation().disconnect();
-      }
-    }
-
-    powerButton.setEnabled(connect && connected);
-    showFeedbackMonitorBtn.setEnabled(connect && connected);
-
-    showVNCBtn.setEnabled(connect && connected);
-    setControllerProperties();
-  }
-
     private void showHomeActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showHomeActionPerformed
       showLayoutControlPanel();
     }//GEN-LAST:event_showHomeActionPerformed
@@ -1203,9 +1181,9 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
       showSensorMonitor();
     }//GEN-LAST:event_showSensorMonitorActionPerformed
 
-  private void showCommandStationsMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showCommandStationsMIActionPerformed
+  private void commandStationsMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_commandStationsMIActionPerformed
     showCommandStations();
-  }//GEN-LAST:event_showCommandStationsMIActionPerformed
+  }//GEN-LAST:event_commandStationsMIActionPerformed
 
   private void aboutMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_aboutMIActionPerformed
     Logger.trace(evt.getActionCommand());
@@ -1272,13 +1250,13 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     startAllLocomotives();
   }//GEN-LAST:event_startAllLocsBtnActionPerformed
 
-  private void showAccessoryMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showAccessoryMIActionPerformed
+  private void accessoriesMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_accessoriesMIActionPerformed
     showAccessories();
-  }//GEN-LAST:event_showAccessoryMIActionPerformed
+  }//GEN-LAST:event_accessoriesMIActionPerformed
 
-  private void showPropertiesMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showPropertiesMIActionPerformed
+  private void propertiesMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_propertiesMIActionPerformed
     showProperties();
-  }//GEN-LAST:event_showPropertiesMIActionPerformed
+  }//GEN-LAST:event_propertiesMIActionPerformed
 
   private void rotateTileMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_rotateTileMIActionPerformed
     if (editMode) {
@@ -1380,13 +1358,13 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     }
   }//GEN-LAST:event_restoreMIActionPerformed
 
-  private void showDrivewaysMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showDrivewaysMIActionPerformed
+  private void drivewaysMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_drivewaysMIActionPerformed
     showDriveways();
-  }//GEN-LAST:event_showDrivewaysMIActionPerformed
+  }//GEN-LAST:event_drivewaysMIActionPerformed
 
-  private void showStationsMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showStationsMIActionPerformed
+  private void stationsMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_stationsMIActionPerformed
     showStations();
-  }//GEN-LAST:event_showStationsMIActionPerformed
+  }//GEN-LAST:event_stationsMIActionPerformed
 
   private void newMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_newMIActionPerformed
     createNewConfig();
@@ -1403,6 +1381,10 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
   private void showGridBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_showGridBtnActionPerformed
     showGrid();
   }//GEN-LAST:event_showGridBtnActionPerformed
+
+  private void colorsMIActionPerformed(ActionEvent evt) {//GEN-FIRST:event_colorsMIActionPerformed
+    showLayouColorSettings();
+  }//GEN-LAST:event_colorsMIActionPerformed
 
   private void createNewConfig() {
     int result = JOptionPane.showConfirmDialog(this, "Are you sure you want to create a new configuration?\nAll current settings will be removed.\nDid you create a backup?", "New Configuration", JOptionPane.YES_NO_OPTION);
@@ -1427,7 +1409,6 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
         Logger.error("Can't clear the database! " + e.getMessage());
       }
     }
-
   }
 
   private void startAllLocomotives() {
@@ -1484,7 +1465,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
         JOptionPane.showMessageDialog(this,
                 "The command station has reported a possible overload.\nTrack power has been switched off.\n\nPlease check the layout before restoring power.",
                 "Track Power Overload",
-                 JOptionPane.WARNING_MESSAGE);
+                JOptionPane.WARNING_MESSAGE);
       }
     });
   }
@@ -1529,14 +1510,18 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
 
   // Variables declaration - do not modify//GEN-BEGIN:variables
   private JMenuItem aboutMI;
+  private JMenuItem accessoriesMI;
   private JMenuItem autoDrivingMI;
   private JToggleButton autoPilotBtn;
   private JMenuItem backupMI;
   private JFileChooser backupRestoreFileDialog;
   private JPanel centerPanel;
+  private JMenuItem colorsMI;
   private JMenu commandStationMenu;
+  private JMenuItem commandStationsMI;
   private JMenuItem deleteTileMI;
   private DispatcherStatusPanel dispatcherStatusPanel;
+  private JMenuItem drivewaysMI;
   private JMenuItem editLayout;
   private JMenu editMenu;
   private JMenu fileMenu;
@@ -1555,34 +1540,31 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
   private JPanel leftPanel;
   private JSplitPane locoDisplaySP;
   private JSplitPane locoSplitPane;
+  private JMenuItem locosMI;
   private JPanel mainPanel;
   private JMenuItem newMI;
   private JToggleButton powerButton;
+  private JMenuItem propertiesMI;
   private JMenuItem quitMI;
   private JMenu railControllerMenu;
   private JMenuItem resetRailControllerMI;
   private JMenuItem restoreMI;
   private JMenuItem rotateTileMI;
   private JMenu settingsMenu;
-  private JMenuItem showAccessoryMI;
-  private JMenuItem showCommandStationsMI;
-  private JMenuItem showDrivewaysMI;
   private JButton showEditDesignBtn;
   private JButton showFeedbackMonitorBtn;
   private JButton showGridBtn;
   private JMenuItem showHome;
   private JMenuItem showKeyboard;
   private JButton showKeyboardBtn;
-  private JMenuItem showLocosMI;
   private JButton showOverviewBtn;
-  private JMenuItem showPropertiesMI;
   private JMenuItem showRoutesMI;
   private JMenuItem showSensorMonitor;
-  private JMenuItem showStationsMI;
   private JButton showVNCBtn;
   private SmallDriverCabPanel smallDriverCabPanel;
   private JButton startAllLocsBtn;
   private JMenuItem startAllLocsMI;
+  private JMenuItem stationsMI;
   private StatusPanel statusPanel;
   private JPanel toolbarPanel;
   private JMenu viewMenu;
