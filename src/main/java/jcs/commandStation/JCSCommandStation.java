@@ -135,8 +135,6 @@ public class JCSCommandStation {
   private final Object lock = new Object();
 
   private boolean signalsRestored = false;
-  private volatile boolean lastKnownPowerOn;
-  private volatile boolean powerWasOnBeforeLoss;
   private volatile boolean connectedSession;
   private volatile boolean recoveryStopPending;
 
@@ -316,14 +314,11 @@ public class JCSCommandStation {
       }
       ConnectionState state = event.state();
       if (state == ConnectionState.RECONNECTING || state == ConnectionState.DISCONNECTED) {
-        // Capture the last *confirmed* power value, not isPowerOn() on a
-        // broken TCP connection. Only a previously connected session needs
-        // emergency recovery; an initial failed connect does not.
+        // Only a previously connected session needs a reconnect STOP; an
+        // initial failed connection does not.
         if (connectedSession && !recoveryStopPending) {
-          powerWasOnBeforeLoss = lastKnownPowerOn;
           recoveryStopPending = true;
-          Logger.warn("Connection lost: will stop all locomotives on reconnect; previous track power={}",
-                  powerWasOnBeforeLoss);
+          Logger.warn("Connection lost: track power will remain off after reconnect");
         }
         connectedSession = false;
         // Preserve dispatchers and railway state when the CS vanishes.
@@ -332,6 +327,7 @@ public class JCSCommandStation {
         }
       } else if (state == ConnectionState.CONNECTED) {
         connectedSession = true;
+        RailController.getInstance().connectionRestored();
       }
       if (state == ConnectionState.CONNECTED
               || state == ConnectionState.RECONNECTING
@@ -527,11 +523,11 @@ public class JCSCommandStation {
     }
 
     // A TCP reconnect is NOT an ordinary startup. Never announce CONNECTED
-    // before zero-speed commands have been issued to the station.
+    // until track power OFF has been confirmed.
     boolean wasRecovering = recoveryStopPending;
     if (wasRecovering) {
-      if (!stopTrainsAfterReconnect(decoderController, powerWasOnBeforeLoss)) {
-        Logger.warn("Reconnect safety stop did not complete; retrying connection");
+      if (!stopTrackPowerAfterReconnect(decoderController)) {
+        Logger.warn("Reconnect track power STOP was not confirmed; retrying connection");
         return false;
       }
       recoveryStopPending = false;
@@ -558,7 +554,6 @@ public class JCSCommandStation {
                 commandStation.getId());
         return false;
       }
-      lastKnownPowerOn = false;
     }
 
     // Preserve legacy initial Märklin GO on ordinary startup, but never
@@ -572,7 +567,6 @@ public class JCSCommandStation {
     }
 
     boolean power = isPowerOn();
-    lastKnownPowerOn = power;
     PowerEvent pe = new PowerEvent(power);
     for (PowerEventListener pl : powerEventListeners) {
       pl.onPowerChange(pe);
@@ -591,99 +585,29 @@ public class JCSCommandStation {
   }
 
   /**
-   * Fail-safe recovery for ALL DecoderController implementations. The command station must support power(boolean) and changeVelocity(...). Never write a nonzero speed during reconnection.
-   *
-   * STOP first removes track energy. Sending zero while stopped gives drivers which accept speed changes in STOP mode a chance to clear their cached speeds before GO. Re-send zero after GO, because
-   * not all drivers do.
-   *
-   * Returns false if the requested power-on state could not be confirmed.
+   * Keep the track de-energized after an unexpected connection loss. Locomotive speed commands are intentionally left to the operator after reconnection.
    */
-  private boolean stopTrainsAfterReconnect(DecoderController controller, boolean restorePower) {
-    Logger.warn("Reconnected after connection loss: stopping locomotives; previous track power={}",
-            restorePower);
-    try {
-      // Immediately remove track energy before HTTP/CAN locomotive enumeration.
-      // Reading the locomotive roster can take seconds; postponing STOP until
-      // afterwards could let an engine resume during that interval.
-      // The ECoS driver already sent STOP as the first command on the
-      // reconnected TCP session. Its recovery method verifies STOP again
-      // before touching locomotive speeds. Do not send a third STOP here.
-      // Märklin and other drivers still require this immediate command.
-      if (controller instanceof Intellibox2Impl intellibox) {
-        if (!intellibox.stopTrackPowerForLifecycle()) {
-          Logger.warn("Intellibox recovery STOP not confirmed");
-          return false;
-        }
-      } else if (!(controller instanceof EsuEcosCommandStationImpl)) {
-        if (controller != null) {
-          controller.power(false);
-        }
-      }
-
-      // An active locomotive may not be assigned to a layout block. Include
-      // all station locomotives, not only JCS's "on track" selection.
-      Map<Integer, LocomotiveBean> byAddress = new java.util.LinkedHashMap<>();
-      if (controller != null) {
-
-        List<LocomotiveBean> known = controller.getLocomotives();
-        if (known != null) {
-          for (LocomotiveBean locomotive : known) {
-            if (locomotive != null) {
-              byAddress.put(resolveAddress(locomotive), locomotive);
-            }
-          }
-        }
-        List<LocomotiveBean> onTrack = PersistenceFactory.getService().getOnTrackLocomotives();
-        if (onTrack != null) {
-          for (LocomotiveBean locomotive : onTrack) {
-            if (locomotive != null
-                    && ((controller instanceof EsuEcosCommandStationImpl
-                    && "esu-ecos".equals(locomotive.getCommandStationId()))
-                    || (controller instanceof Intellibox2Impl
-                    && "intellibox2".equals(locomotive.getCommandStationId()))
-                    || (!(controller instanceof EsuEcosCommandStationImpl)
-                    && !(controller instanceof Intellibox2Impl)))) {
-              byAddress.put(resolveAddress(locomotive), locomotive);
-            }
-          }
-        }
-        if (controller instanceof EsuEcosCommandStationImpl ecos) {
-          // Different from Märklin: NEVER restore GO after unexpected loss.
-          // Every locomotive speed is checked against a fresh ECoS reply.
-          Logger.warn("ECoS recovery: previous power was {}, leaving track power OFF",
-                  restorePower ? "ON" : "OFF");
-          return ecos.stopLocomotivesForRecovery(new java.util.ArrayList<>(byAddress.keySet()));
-        }
-        if (controller instanceof Intellibox2Impl intellibox) {
-          // Keep the serial station in STOP; do not restore GO on USB reinsertion.
-          // Each zero-speed write must receive an echo before accepting recovery.
-          return intellibox.stopLocomotivesForRecovery(
-                  new java.util.ArrayList<>(byAddress.keySet()));
-        }
-        if (controller instanceof MarklinCentralStationImpl marklin) {
-          // Raw CAN zero-speed commands must also be sent with track power OFF.
-          // MarklinCentralStationImpl.changeVelocity() deliberately gates normal
-          // commands on power, so that API cannot implement STOP -> zero -> GO.
-          return marklin.stopLocomotivesForRecovery(
-                  new java.util.ArrayList<>(byAddress.keySet()), restorePower);
-        }
-        return safelyRestoreAfterReconnect(controller, restorePower,
-                () -> new java.util.ArrayList<>(byAddress.values()), this::resolveAddress);
-      } else {
-        return false;
-      }
-    } catch (RuntimeException ex) {
-      Logger.error("Unable to enumerate locomotives for reconnect safety: {}", ex.getMessage());
-      // Never enable power after a failed recovery.
-      try {
-        if (controller != null) {
-          controller.power(false);
-        }
-      } catch (RuntimeException stopEx) {
-        Logger.error("Emergency recovery STOP failed: {}", stopEx.getMessage());
-      }
+  private boolean stopTrackPowerAfterReconnect(DecoderController controller) {
+    if (controller == null || !controller.isConnected()) {
       return false;
     }
+
+    boolean stopped;
+    switch (controller) {
+      case EsuEcosCommandStationImpl ecos -> {
+        stopped = ecos.stopTrackPowerForShutdown();
+        if (stopped) {
+          ecos.setRecoveryMode(false);
+        }
+      }
+      case Intellibox2Impl intellibox ->
+        stopped = intellibox.stopTrackPowerForLifecycle();
+      default -> {
+        controller.power(false);
+        stopped = controller.isConnected() && !controller.isPower();
+      }
+    }
+    return stopped;
   }
 
   /**
@@ -856,8 +780,6 @@ public class JCSCommandStation {
       connectionSessionVersion++;
       connectedSession = false;
       recoveryStopPending = false;
-      powerWasOnBeforeLoss = false;
-      lastKnownPowerOn = false;
       signalsRestored = false;
       supportedProtocols.clear();
       activationPowerOffPending = true;
@@ -1192,7 +1114,6 @@ public class JCSCommandStation {
         return;
       }
       controller.power(on);
-      lastKnownPowerOn = controller.isPower();
     };
     if (!SwingUtilities.isEventDispatchThread()) {
       task.run();
@@ -1872,10 +1793,6 @@ public class JCSCommandStation {
 
     @Override
     public void onPowerChange(PowerEvent powerEvent) {
-      if (this.jcsCommandStation.isConnected()
-              && !this.jcsCommandStation.recoveryStopPending) {
-        this.jcsCommandStation.lastKnownPowerOn = powerEvent.isPower();
-      }
       this.jcsCommandStation.notifyPowerListeners(powerEvent);
     }
   }

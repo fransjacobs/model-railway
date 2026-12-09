@@ -50,6 +50,8 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
 
   private volatile boolean running = false;
   private volatile boolean stopRequested = false;
+  private volatile boolean connectionAvailable = true;
+  private volatile boolean refreshRequested = false;
 
   public SensorMonitor() {
     this(null);
@@ -87,7 +89,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       } else {
         sensorType = "other";
       }
-      Logger.tag(TAG).trace("Subscribed " + sensorType + " sensorId: " + sensorId + " for " + d.getName());
+      Logger.tag(TAG).trace("Subscribed {} sensorId: {} for {}", sensorType, sensorId, d.getName());
     }
   }
 
@@ -159,6 +161,26 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     return subscribersWithoutCallback.contains(sensorId);
   }
 
+  void suspendForConnectionLoss() {
+    connectionAvailable = false;
+    refreshRequested = false;
+    eventQueue.clear();
+    // The old states are suspended. Their callbacks must not receive events
+    // from the recovered sensor stream; dispatcher states resubscribe when
+    // Automode is explicitly started again.
+    subscribers.clear();
+    subscribersWithoutCallback.clear();
+  }
+
+  void resumeAfterConnectionRestored() {
+    if (stopRequested) {
+      return;
+    }
+    eventQueue.clear();
+    connectionAvailable = true;
+    refreshRequested = true;
+  }
+
   void stopMonitor() {
     Logger.tag(TAG).trace("Stopping Monitor...");
     this.stopRequested = true;
@@ -174,12 +196,12 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   void refreshAllSensorValues() {
     List<SensorBean> sensors = PersistenceFactory.getService().getAssignedSensors();
     for (SensorBean sb : sensors) {
-      if (stopRequested) {
+      if (stopRequested || !connectionAvailable) {
         break;
       }
       JCS.getJcsCommandStation().getSensorStatus(sb);
     }
-    Logger.tag(TAG).debug("Refreshed " + sensors.size() + " sensor values");
+    Logger.tag(TAG).debug("Refreshed {} sensor values", sensors.size());
   }
 
   void registerAllSensors() {
@@ -195,7 +217,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       sensorBeans.put(sb.getId(), sb);
       sensorStates.put(sb.getId(), sb.isActive());
     }
-    Logger.trace("Registered " + sensorBeans.size() + " sensors");
+    Logger.trace("Registered {} sensors", sensorBeans.size());
   }
 
   void handleGhost(SensorEvent event) {
@@ -215,11 +237,10 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
           //Switch power OFF!
           JCS.getJcsCommandStation().switchPower(false);
 
-
           if (tile != null) {
             tile.setBlockState(BlockBean.BlockState.GHOST);
           } else {
-            Logger.tag(TAG).warn("Can't find Tile " + block.getTileId());
+            Logger.tag(TAG).warn("Can't find Tile {}", block.getTileId());
           }
           //Also persist
           PersistenceFactory.getService().persist(block);
@@ -236,6 +257,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   void handleSensorEvent(SensorEvent event) {
+    if (!connectionAvailable) {
+      return;
+    }
     Integer sensorId = event.getSensorId();
 
     if (sensorId != null) {
@@ -279,7 +303,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
    */
   @Override
   public void onSensorChange(SensorEvent sensorEvent) {
-    if (!stopRequested) {
+    if (!stopRequested && connectionAvailable) {
       this.eventQueue.offer(sensorEvent);
     }
   }
@@ -298,11 +322,15 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     //Subsribe to the command station as SensorEventListener 
     JCS.getJcsCommandStation().addAllSensorEventsListener(this);
 
-    Logger.trace("SensorMonitor is watching " + sensorBeans.size());
+    Logger.trace("SensorMonitor is watching {}", sensorBeans.size());
 
     running = !stopRequested;
     while (running && !stopRequested) {
       try {
+        if (refreshRequested && connectionAvailable) {
+          refreshRequested = false;
+          refreshAllSensorValues();
+        }
         SensorEvent event = eventQueue.poll(100, TimeUnit.MILLISECONDS);
         if (event != null) {
           handleSensorEvent(event);
