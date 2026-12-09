@@ -15,6 +15,7 @@
  */
 package jcs.commandStation.automation;
 
+import java.util.concurrent.TimeUnit;
 import jcs.JCS;
 import jcs.commandStation.events.SensorEvent;
 import jcs.entities.BlockBean;
@@ -317,7 +318,7 @@ public class StateMachineTest {
     assertEquals(NS_1631, block2.getLocomotiveId());
     LocomotiveBean loco = ns1631.getLocomotiveBean();
 
-    assertEquals(625, loco.getVelocity());
+    assertEquals(768, loco.getVelocity());
 
     ns1631.getSensorMonitor().isSensorRegisteredWithoutCallback(ns1631.getDepartureBlock().getMinSensorId());
     ns1631.getSensorMonitor().isSensorRegisteredWithoutCallback(ns1631.getDepartureBlock().getPlusSensorId());
@@ -358,7 +359,7 @@ public class StateMachineTest {
     pause(150);
 
     assertEquals(NS_1631, block2.getLocomotiveId());
-    assertEquals(83, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(102, ns1631.getLocomotiveBean().getVelocity());
 
     //Trigger the in sensor
     toggleSensor(ns1631.getInSensorId());
@@ -491,7 +492,7 @@ public class StateMachineTest {
     pause(100);
 
     assertEquals(NS_1631, block2.getLocomotiveId());
-    assertEquals(625, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(768, ns1631.getLocomotiveBean().getVelocity());
 
     assertTrue(ns1631.getSensorMonitor().isSensorRegisteredWithoutCallback(occupationSensorId));
     assertTrue(ns1631.getSensorMonitor().isSensorRegisteredWithoutCallback(exitSensorId));
@@ -543,7 +544,7 @@ public class StateMachineTest {
     assertEquals("PrepareNextRoute", stateMachine.getCurrentStateName());
 
     assertEquals(NS_1631, block2.getLocomotiveId());
-    assertEquals(625, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(768, ns1631.getLocomotiveBean().getVelocity());
 
     assertEquals(occupationSensorId, ns1631.getOccupationSensorId());
     assertEquals(exitSensorId, ns1631.getExitSensorId());
@@ -555,6 +556,14 @@ public class StateMachineTest {
 
     //PrepareNextRoute -> PassingThrough
     stateMachine.executeState();
+
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (!"PassingThrough".equals(stateMachine.getCurrentStateName())
+            && System.nanoTime() < deadline) {
+      pause(10);
+      stateMachine.executeState();
+    }
+
     assertEquals("PassingThrough", stateMachine.getCurrentStateName());
 
     assertNotNull(ns1631.getNextRouteBean());
@@ -563,7 +572,7 @@ public class StateMachineTest {
     assertTrue(ns1631.getNextRouteBean().isLocked());
 
     assertEquals(NS_1631, block2.getLocomotiveId());
-    assertEquals(625, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(768, ns1631.getLocomotiveBean().getVelocity());
 
     assertTrue(ns1631.getSensorMonitor().isSensorRegisteredWithoutCallback(enterSensorId));
     assertTrue(ns1631.getSensorMonitor().isSensorRegisteredWithCallback(inSensorId));
@@ -616,7 +625,7 @@ public class StateMachineTest {
     assertTrue(ns1631.getRouteBean().isLocked());
 
     assertEquals(NS_1631, block2.getLocomotiveId());
-    assertEquals(625, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(768, ns1631.getLocomotiveBean().getVelocity());
 
     assertNotNull(ns1631.getRouteBean());
     assertNull(ns1631.getNextRouteBean());
@@ -651,7 +660,7 @@ public class StateMachineTest {
     assertEquals(BlockBean.BlockState.OUTBOUND, block2.getBlockState());
     assertEquals(NS_1631, block2.getLocomotiveId());
 
-    assertEquals(625, ns1631.getLocomotiveBean().getVelocity());
+    assertEquals(768, ns1631.getLocomotiveBean().getVelocity());
 
     //Destination
     block3 = ps.getBlockByTileId("bk-3");

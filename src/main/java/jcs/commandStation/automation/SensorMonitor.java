@@ -89,7 +89,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       } else {
         sensorType = "other";
       }
-      Logger.tag(TAG).trace("Subscribed {} sensorId: {} for {}", sensorType, sensorId, d.getName());
+      Logger.tag(TAG).trace("Subscribed " + sensorType + " sensorId: " + sensorId + " for " + d.getName());
     }
   }
 
@@ -165,11 +165,8 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     connectionAvailable = false;
     refreshRequested = false;
     eventQueue.clear();
-    // The old states are suspended. Their callbacks must not receive events
-    // from the recovered sensor stream; dispatcher states resubscribe when
-    // Automode is explicitly started again.
-    subscribers.clear();
-    subscribersWithoutCallback.clear();
+    // Keep subscribers intact: each dispatcher is paused in its current state
+    // and still needs the sensors for its reserved route after reconnect.
   }
 
   void resumeAfterConnectionRestored() {
@@ -201,7 +198,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       }
       JCS.getJcsCommandStation().getSensorStatus(sb);
     }
-    Logger.tag(TAG).debug("Refreshed {} sensor values", sensors.size());
+    Logger.tag(TAG).debug("Refreshed " + sensors.size() + " sensor values");
   }
 
   void registerAllSensors() {
@@ -217,7 +214,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       sensorBeans.put(sb.getId(), sb);
       sensorStates.put(sb.getId(), sb.isActive());
     }
-    Logger.trace("Registered {} sensors", sensorBeans.size());
+    Logger.trace("Registered " + sensorBeans.size() + " sensors");
   }
 
   void handleGhost(SensorEvent event) {
@@ -240,7 +237,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
           if (tile != null) {
             tile.setBlockState(BlockBean.BlockState.GHOST);
           } else {
-            Logger.tag(TAG).warn("Can't find Tile {}", block.getTileId());
+            Logger.tag(TAG).warn("Can't find Tile " + block.getTileId());
           }
           //Also persist
           PersistenceFactory.getService().persist(block);
@@ -322,7 +319,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     //Subsribe to the command station as SensorEventListener 
     JCS.getJcsCommandStation().addAllSensorEventsListener(this);
 
-    Logger.trace("SensorMonitor is watching {}", sensorBeans.size());
+    Logger.trace("SensorMonitor is watching " + sensorBeans.size());
 
     running = !stopRequested;
     while (running && !stopRequested) {

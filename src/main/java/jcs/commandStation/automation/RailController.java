@@ -92,7 +92,8 @@ public final class RailController {
 
   final static long THREADSTART_TIMEOUT = 2000L;
 
-  //final static long ALL_DISPATCHER_STOPPING_TIMEOUT = 600000L;
+  final static long ALL_DISPATCHER_STOPPING_TIMEOUT = 600000L;
+
   private volatile boolean automodeOn = false;
   private volatile boolean suspendedForConnectionLoss = false;
 
@@ -136,7 +137,7 @@ public final class RailController {
 
   void restoreLocomotiveDirectionAndFunctions() {
     List<LocomotiveBean> onTrackLocomotives = getOnTrackLocomotives();
-    Logger.tag(TAG).debug("Restoring direction and functions for {} locomotives", onTrackLocomotives.size());
+    Logger.tag(TAG).debug("Restoring direction and functions for " + onTrackLocomotives.size() + " locomotives");
 
     for (LocomotiveBean locomotive : onTrackLocomotives) {
       List<FunctionBean> functions = new LinkedList<>(locomotive.getFunctions().values());
@@ -163,14 +164,15 @@ public final class RailController {
     actionCommandQueue.offer(command);
   }
 
-//  void pause(long millis) {
-//    try {
-//      Thread.sleep(millis);
-//    } catch (InterruptedException ex) {
-//      Thread.currentThread().interrupt();
-//      Logger.error(ex);
-//    }
-//  }
+  void pause(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      Logger.error(ex);
+    }
+  }
+
   boolean startAutoMode() {
     if (STOPPING.equals(status) || ghostRecovery) {
       return false;
@@ -242,14 +244,13 @@ public final class RailController {
       return false;
     }
     prepareAllDispatchers();
-
     if (suspendedForConnectionLoss) {
       // Emergency suspension has already been requested.
       // Never advertise STARTED after the controller was lost.
       return false;
     }
 
-    Logger.tag(TAG).debug("Railway Controller Auto Drive initialized with {} Dispatchers", dispatchers.size());
+    Logger.tag(TAG).debug("Railway Controller Auto Drive initialized with " + dispatchers.size() + " Dispatchers");
     fireStatusListeners(STARTED);
     return automodeOn;
   }
@@ -288,7 +289,7 @@ public final class RailController {
    * Unlike stopAutoMode(), this does not wait for sensors, clear dispatchers, reset routes or alter the persisted railway position. It deliberately does NOT send locomotive speed commands over a dead
    * link. The sensor monitor thread remains registered but ignores sensor events until the connection returns.
    *
-   * The operator must explicitly restart Automode after reconnection.
+   * After reconnection, the preserved dispatchers resume only to finish their current routes. Automatic route selection stays off until explicitly enabled again.
    */
   public void suspendForConnectionLoss() {
     if (suspendedForConnectionLoss) {
@@ -296,14 +297,17 @@ public final class RailController {
     }
     suspendedForConnectionLoss = true;
     ghostRecovery = false;
+    boolean wasAutomodeOn = automodeOn;
     automodeOn = false;
 
     if (sensorMonitor == null && dispatchers.isEmpty() && !STARTED.equals(status)) {
       return;
     }
 
-    Logger.tag(TAG).warn("Command station lost: suspending automatic driving");
-    fireStatusListeners(STOPPING);
+    Logger.tag(TAG).warn("Command station lost: disabling automatic route selection and preserving dispatcher routes");
+    if (wasAutomodeOn) {
+      fireStatusListeners(STOPPING);
+    }
 
     for (Dispatcher dispatcher : new HashSet<>(dispatchers.values())) {
       dispatcher.suspendForConnectionLoss();
@@ -313,18 +317,28 @@ public final class RailController {
     if (monitor != null) {
       monitor.suspendForConnectionLoss();
     }
-    // Keep the monitor registered with JCS. Its event handler is restarted
-    // with the command station and will feed it sensor events again.
-    fireStatusListeners(STOPPED);
+
+    // Keep the dispatcher registrations and current routes. On reconnect the
+    // runners can finish those routes, but automodeOn remains false.
+    if (wasAutomodeOn) {
+      fireStatusListeners(STOPPED);
+    }
   }
 
   /**
-   * Resume sensor event processing after the command station reconnects.
+   * Resume sensor processing and the preserved dispatcher states.
    */
   public void connectionRestored() {
     SensorMonitor monitor = sensorMonitor;
     if (monitor != null) {
       monitor.resumeAfterConnectionRestored();
+    }
+    if (suspendedForConnectionLoss) {
+      suspendedForConnectionLoss = false;
+      for (Dispatcher dispatcher : new HashSet<>(dispatchers.values())) {
+        dispatcher.resumeAfterConnectionRestored();
+      }
+      Logger.tag(TAG).info("Command station restored: resumed {} preserved dispatchers", dispatchers.size());
     }
   }
 
@@ -528,7 +542,7 @@ public final class RailController {
     }
     if (dispatchers.containsKey(locomotiveBean.getName())) {
       Dispatcher dispatcher = dispatchers.remove(locomotiveBean.getName());
-      Logger.tag(TAG).trace("removing Dispatcher for locomotive {}", locomotiveBean.getName());
+      Logger.tag(TAG).trace("removing Dispatcher for locomotive " + locomotiveBean.getName());
       if (dispatcher.isLocomotiveStarted()) {
         Logger.tag(TAG).trace("Stopping Automode for " + locomotiveBean.getName() + "...");
         dispatcher.stopLocomotive();
@@ -577,21 +591,21 @@ public final class RailController {
     }
 
     if (!dispatcher.isLocomotiveStarted()) {
-      Logger.trace("Starting dispatcher thread for {} ...", key);
+      Logger.trace("Starting dispatcher thread for " + key + " ...");
       dispatcher.startLocomotive(force);
     }
 
-    Logger.tag(TAG).debug("Started locomotive {}", key);
+    Logger.tag(TAG).debug("Started locomotive " + key);
   }
 
   synchronized void stopDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Stopping locomotive {} ...", locomotiveBean.getName());
+    Logger.trace("Stopping locomotive " + locomotiveBean.getName() + " ...");
     String key = locomotiveBean.getName();
 
     Dispatcher dispatcher = dispatchers.get(key);
     if (dispatcher != null && dispatcher.isLocomotiveStarted()) {
       dispatcher.stopLocomotive();
-      Logger.tag(TAG).debug("Stopped locomotive {}", key);
+      Logger.tag(TAG).debug("Stopped locomotive " + key);
     }
   }
 
@@ -603,15 +617,15 @@ public final class RailController {
   }
 
   public void resetDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Resetting dispatcher for {} ...", locomotiveBean.getName());
+    Logger.trace("Resetting dispatcher for " + locomotiveBean.getName() + "...");
     Dispatcher dispatcher;
     String key = locomotiveBean.getName();
     if (dispatchers.containsKey(key)) {
       dispatcher = dispatchers.get(key);
       dispatcher.reset();
-      Logger.tag(TAG).debug("Dispatcher {} has been reset.", locomotiveBean.getName());
+      Logger.tag(TAG).debug("Dispatcher " + locomotiveBean.getName() + " has been reset");
     } else {
-      Logger.tag(TAG).warn("Dispatcher for {} is not found!", locomotiveBean.getName());
+      Logger.tag(TAG).warn("Dispatcher for " + locomotiveBean.getName() + " is not found!");
     }
   }
 
@@ -636,7 +650,7 @@ public final class RailController {
         lockedCounter++;
       }
     }
-    Logger.tag(TAG).debug("Unlocked {} routes out of {}.", lockedCounter, routes.size());
+    Logger.tag(TAG).debug("Unlocked " + lockedCounter + " routes out of " + routes.size());
 
     // Reset route
     int occupiedBlockCounter = 0;
@@ -668,6 +682,9 @@ public final class RailController {
           }
           default -> {
             if (BlockState.OCCUPIED == block.getBlockState()) {
+              //TODO...
+              //tile.setArrivalSuffix(null);
+              //arrival suffix should be set to the default also...
               occupiedBlockCounter++;
             }
           }
@@ -688,7 +705,7 @@ public final class RailController {
     }
 
     JCS.getJcsCommandStation().switchPower(true);
-    Logger.tag(TAG).debug("Occupied blocks: {} Free blocks {} of total {} blocks", occupiedBlockCounter, freeBlockCounter, blocks.size());
+    Logger.tag(TAG).debug("Occupied blocks: " + occupiedBlockCounter + " Free blocks " + freeBlockCounter + " of total " + blocks.size() + " blocks");
   }
 
   public List<Dispatcher> getDispatchers() {
@@ -739,12 +756,12 @@ public final class RailController {
 
   public synchronized void addStatusListener(RailControllerStatusListener listener) {
     railwayStatusListeners.add(listener);
-    Logger.trace("Status listeners: {}", railwayStatusListeners.size());
+    Logger.trace("Status listeners: " + railwayStatusListeners.size());
   }
 
   public synchronized void removeStatusListener(RailControllerStatusListener listener) {
     railwayStatusListeners.remove(listener);
-    Logger.trace("Status listeners: {}", railwayStatusListeners.size());
+    Logger.trace("Status listeners: " + railwayStatusListeners.size());
   }
 
   public static boolean tryAquireLock() {

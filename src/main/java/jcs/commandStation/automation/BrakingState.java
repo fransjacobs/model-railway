@@ -58,12 +58,11 @@ class BrakingState extends AbstractState implements SensorEventCallback {
       LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
       //Slowdown Speed to ~10% or speed 1
       Integer speed1 = locomotive.getSpeedOne();
-      if (speed1 == null || speed1 == 0) {
+      if (speed1 == null || speed1 <= 0) {
         speed1 = 10;
       }
 
-      int fullscale = locomotive.getTachoMax();
-      double velocity = (speed1 / (double) fullscale) * 1000;
+      int velocity = Dispatcher.speedPercentageToVelocity(speed1);
       dispatcher.changeLocomotiveVelocity(velocity);
 
       Logger.tag(TAG).debug("Dispatcher {} braking. Power: {}% direction: {} Route: {} Destnation block: {} now waiting for Occupancy (in) sensor Id: {} ...",

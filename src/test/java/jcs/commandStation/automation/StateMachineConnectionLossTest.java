@@ -17,8 +17,10 @@ package jcs.commandStation.automation;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import jcs.entities.LocomotiveBean;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -46,7 +48,7 @@ class StateMachineConnectionLossTest {
 
   @Test
   @Timeout(10)
-  void runningStateMachineStopsWithoutAttemptingCanVelocityChange() throws Exception {
+  void runningStateMachinePausesAndResumesWithoutLosingState() throws Exception {
     Dispatcher dispatcher = mock(Dispatcher.class);
     RailController railController = mock(RailController.class);
     LocomotiveBean locomotive = mock(LocomotiveBean.class);
@@ -64,10 +66,20 @@ class StateMachineConnectionLossTest {
     when(state.canStopLocomotive()).thenReturn(false);
 
     CountDownLatch enteredRunning = new CountDownLatch(1);
+    CountDownLatch releaseFirstExecution = new CountDownLatch(1);
+    CountDownLatch resumedExecution = new CountDownLatch(1);
+    AtomicInteger executionCount = new AtomicInteger();
     AtomicReference<Thread> runner = new AtomicReference<>();
     when(state.execute()).thenAnswer(invocation -> {
       runner.set(Thread.currentThread());
-      enteredRunning.countDown();
+      int count = executionCount.incrementAndGet();
+      if (count == 1) {
+        enteredRunning.countDown();
+        assertTrue(releaseFirstExecution.await(2, TimeUnit.SECONDS),
+                "Test did not release the first state execution");
+      } else {
+        resumedExecution.countDown();
+      }
       return state;
     });
 
@@ -82,19 +94,41 @@ class StateMachineConnectionLossTest {
 
       machine.suspendForConnectionLoss();
 
-      // isRunning() reports false immediately upon suspension.
-      // Join the actual runner before checking its exit behaviour.
       Thread thread = runner.get();
       assertNotNull(thread);
-      thread.join(2500);
-      assertFalse(thread.isAlive(), "State machine runner did not terminate");
-      assertFalse(machine.isRunning());
+      assertTrue(thread.isAlive(), "Connection loss should pause, not terminate, the runner");
+      assertTrue(machine.isRunning());
       assertTrue(machine.isSuspendedForConnectionLoss());
       assertSame(state, machine.getCurrentState());
+
+      // Let the in-progress execute call return, then confirm the runner waits
+      // while disconnected instead of advancing the current state.
+      releaseFirstExecution.countDown();
+      Thread.sleep(100);
+      assertEquals(1, executionCount.get(), "State machine advanced while suspended");
       verify(dispatcher, never()).resetRoute(any());
       verify(dispatcher, never()).changeLocomotiveVelocity(anyDouble());
+
+      machine.resumeAfterConnectionRestored();
+      assertTrue(resumedExecution.await(2, TimeUnit.SECONDS),
+              "State machine did not resume after connection restoration");
+      assertFalse(machine.isSuspendedForConnectionLoss());
+      assertSame(state, machine.getCurrentState());
+
+      // End the test runner explicitly; connection loss itself must not do so.
+      when(state.canStopLocomotive()).thenReturn(true);
+      machine.stopStateMachineThread();
+      thread.join(2500);
+      assertFalse(thread.isAlive(), "State machine did not stop after the explicit stop request");
     } finally {
-      machine.suspendForConnectionLoss();
+      releaseFirstExecution.countDown();
+      when(state.canStopLocomotive()).thenReturn(true);
+      machine.resumeAfterConnectionRestored();
+      machine.stopStateMachineThread();
+      Thread thread = runner.get();
+      if (thread != null) {
+        thread.join(2500);
+      }
     }
   }
 }
