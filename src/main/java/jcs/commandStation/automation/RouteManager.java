@@ -22,6 +22,7 @@ import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Consumer;
 import java.util.function.BooleanSupplier;
 import jcs.JCS;
@@ -46,8 +47,16 @@ import org.tinylog.Logger;
  */
 class RouteManager {
 
+  private volatile boolean switched;
+
   private static final ExecutorService NEXT_ROUTE_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
     Thread thread = new Thread(task, "JCS-NEXT-ROUTE-RESERVATION");
+    thread.setDaemon(true);
+    return thread;
+  });
+
+  private static final ScheduledExecutorService NEXT_ROUTE_TIMER = Executors.newSingleThreadScheduledExecutor(task -> {
+    Thread thread = new Thread(task, "JCS-NEXT-ROUTE-TIMER");
     thread.setDaemon(true);
     return thread;
   });
@@ -67,6 +76,31 @@ class RouteManager {
     } else {
       return false;
     }
+  }
+
+  void searchAndReserveRouteAsync(Consumer<Boolean> completion) {
+    NEXT_ROUTE_EXECUTOR.execute(() -> {
+      boolean reserved = false;
+      boolean lockAcquired = RailController.tryAquireLock();
+
+      try {
+        if (lockAcquired && isRoutePreparationActive() && searchRoute()) {
+          reserved = reserveRoute();
+        } else if (!lockAcquired) {
+          Logger.tag(TAG).debug("Dispatcher {} could not acquire route-reservation lock; it will retry",
+                  dispatcher.getName());
+        }
+      } catch (RuntimeException ex) {
+        Logger.tag(TAG).error("Dispatcher {} failed to reserve a route: {}",
+                dispatcher.getName(), ex.getMessage());
+      } finally {
+        if (lockAcquired) {
+          RailController.releaseLock();
+        }
+      }
+
+      completeAfterSwitchTime(route, reserved, completion);
+    });
   }
 
   boolean searchRoute() {
@@ -235,10 +269,11 @@ class RouteManager {
       for (RouteElementBean reb : turnouts) {
         AccessoryBean.AccessoryValue av = reb.getAccessoryValue();
         AccessoryBean turnout = reb.getTileBean().getAccessoryBean();
+
         Logger.trace("Setting Turnout {}, [{}] to: {}", turnout.getName(), turnout.getAddress(), av.getValue());
         switchAccessory(turnout, av);
 
-        //TODO: configurable wait time between switches
+        //TODO: configurable wait time between commanding
         pause(150);
       }
       Logger.trace("Turnouts set for {}", route);
@@ -301,6 +336,7 @@ class RouteManager {
 
   Integer getEstimatedSwitchTime(RouteBean route) {
     Integer ast = PersistenceFactory.getService().getAverageAccessorySwitchTime(route);
+    Logger.trace("Estimated Switchtime for route {}: {}", route.getId(), ast);
     return ast;
   }
 
@@ -408,9 +444,37 @@ class RouteManager {
         if (lockAcquired) {
           RailController.releaseLock();
         }
-        completion.accept(reserved);
       }
+
+      completeAfterSwitchTime(candidateRoute, reserved, completion);
     });
+  }
+
+  private void completeAfterSwitchTime(RouteBean reservedRoute, boolean reserved, Consumer<Boolean> completion) {
+    if (!reserved) {
+      completion.accept(false);
+      return;
+    }
+
+    Integer estimatedSwitchTime = getEstimatedSwitchTime(reservedRoute);
+    int waitMillis = estimatedSwitchTime == null ? 0 : estimatedSwitchTime;
+    if (waitMillis <= 500) {
+      Logger.tag(TAG).debug("Dispatcher {} route {} is ready; estimated switch time {} ms is within the 500 ms allowance",
+              dispatcher.getName(), reservedRoute.getId(), waitMillis);
+      completion.accept(true);
+      return;
+    }
+
+    // The command station acknowledgement only confirms that it received
+    // the command. Keep route preparation pending for the configured switch
+    // time so the turnout has time to move physically.
+    Logger.tag(TAG).debug("Dispatcher {} route {} is reserved; waiting {} ms for the estimated switch time to elapse",
+            dispatcher.getName(), reservedRoute.getId(), waitMillis);
+    NEXT_ROUTE_TIMER.schedule(() -> {
+      Logger.tag(TAG).debug("Dispatcher {} estimated switch time elapsed; route {} is ready",
+              dispatcher.getName(), reservedRoute.getId());
+      completion.accept(true);
+    }, waitMillis, TimeUnit.MILLISECONDS);
   }
 
   boolean validateAndReserveNextRoute(RouteBean candidateRoute) {
@@ -520,6 +584,7 @@ class RouteManager {
       PersistenceFactory.getService().persist(nextDestinationBlock);
       showRoute(nextRoute, Color.yellow);
       Logger.tag(TAG).debug("Dispatcher {} next route {} is locked", dispatcher.getName(), nextRoute.getId());
+
       dispatcher.showBlockState(nextDestinationBlock);
       return true;
     } catch (RuntimeException ex) {
@@ -571,20 +636,21 @@ class RouteManager {
     }
   }
 
-  private volatile boolean switched;
-
   boolean switchAccessory(AccessoryBean accessory, AccessoryBean.AccessoryValue value) {
     return switchAccessory(accessory, value, () -> true);
   }
 
-  private boolean switchAccessory(AccessoryBean accessory, AccessoryBean.AccessoryValue value,
-          BooleanSupplier continueWaiting) {
+  private boolean switchAccessory(AccessoryBean accessory, AccessoryBean.AccessoryValue value, BooleanSupplier continueWaiting) {
+
     AccessoryListener al = new AccessoryListener(accessory, value, this);
     try {
       switched = false;
       JCS.getJcsCommandStation().addAccessoryEventListener(accessory.getId(), al);
+
       long started = System.nanoTime();
       long timemax = started + TimeUnit.SECONDS.toNanos(5);
+
+      Logger.trace("Accessory: {} Address: {} Protocol: {} Switchtime: {}", accessory.getId(), accessory.getAddress(), accessory.getProtocol(), accessory.getSwitchTime());
 
       JCS.getJcsCommandStation().switchAccessory(accessory, value);
       Logger.trace("Switched Accessory {} to: {} Waiting for command confirmation...", accessory.getId(), value);
@@ -610,6 +676,7 @@ class RouteManager {
       } else {
         Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " has switched accessory " + accessory.getId() + " to " + value + " in " + elapsedMs + " ms.");
       }
+
       return switched;
     } catch (Exception e) {
       Logger.tag(TAG).error("Dispatcher " + dispatcher.getName() + " Error switching accessory " + accessory.getId() + " to " + value + " Cause: " + e.getMessage());

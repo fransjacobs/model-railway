@@ -111,6 +111,19 @@ public class StateMachineTest {
     }
   }
 
+  private void executeUntilState(StateMachine stateMachine, String expectedState, long timeoutMillis) {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    while (!expectedState.equals(stateMachine.getCurrentStateName())
+            && System.nanoTime() < deadline) {
+      stateMachine.executeState();
+      if (!expectedState.equals(stateMachine.getCurrentStateName())) {
+        pause(10);
+      }
+    }
+    assertEquals(expectedState, stateMachine.getCurrentStateName(),
+            "State machine did not reach " + expectedState + " within " + timeoutMillis + " ms");
+  }
+
   private void toggleSensor(Integer sensorId) {
     SensorBean sensorBean = ps.getSensor(sensorId);
     //Create a sensorEvent with change
@@ -177,8 +190,7 @@ public class StateMachineTest {
     assertTrue(ns1631.isLocomotiveStarted());
     assertNull(ns1631.getDestinationBlock());
 
-    stateMachine.executeState();
-    assertEquals("Waiting", stateMachine.getCurrentStateName());
+    executeUntilState(stateMachine, "Waiting", 10_000);
 
     //Stop the dispatcher!
     ns1631.stopLocomotive();
@@ -224,7 +236,7 @@ public class StateMachineTest {
     stateMachine.executeState();
     assertEquals("PrepareRoute", stateMachine.getCurrentStateName());
 
-    stateMachine.executeState();
+    executeUntilState(stateMachine, "Departing", 10_000);
 
     //check the route
     assertNotNull(ns1631.getDestinationBlock());
@@ -288,8 +300,7 @@ public class StateMachineTest {
     stateMachine.executeState();
     assertEquals("PrepareRoute", stateMachine.getCurrentStateName());
 
-    stateMachine.executeState();
-    assertEquals("Departing", stateMachine.getCurrentStateName());
+    executeUntilState(stateMachine, "Departing", 10_000);
 
     //check the route
     assertNotNull(ns1631.getDestinationBlock());
@@ -456,8 +467,7 @@ public class StateMachineTest {
     assertEquals("PrepareRoute", stateMachine.getCurrentStateName());
 
     //PrepareRoute -> Departure
-    stateMachine.executeState();
-    assertEquals("Departing", stateMachine.getCurrentStateName());
+    executeUntilState(stateMachine, "Departing", 10_000);
 
     assertNotNull(ns1631.getDestinationBlock());
     assertNotNull(ns1631.getRouteBean());

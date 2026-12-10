@@ -30,6 +30,9 @@ import org.tinylog.Logger;
 class PrepareRouteState extends AbstractState {
 
   private volatile boolean canDepart;
+  private volatile boolean routeReservationCompleted;
+  private volatile boolean routeReserved;
+  private boolean routeReservationStarted;
 
   PrepareRouteState() {
     super(PREPROUTE);
@@ -52,6 +55,7 @@ class PrepareRouteState extends AbstractState {
           if (station.isFifo()) {
             Long firstToLeaveLocomotiveId = PersistenceFactory.getService().getFirstLocomotiveId(station);
             canDepart = dispatcher.getLocomotiveId().equals(firstToLeaveLocomotiveId);
+
             if (!canDepart) {
               Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " is not the first to leave Station " + station.getName() + "...");
             }
@@ -69,36 +73,37 @@ class PrepareRouteState extends AbstractState {
 
   @Override
   AbstractState execute() {
-    if (dispatcher.getStateMachine().isRequestStop()
-            || !dispatcher.getRailController().isAutoModeActive()) {
+    if (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive()) {
       return new IdleState();
     }
-    boolean canAdvanceToNextState = false;
-    if (canDepart) {
-      BlockBean departureBlock = dispatcher.getDepartureBlock();
-      LocomotiveBean locomotiveBean = dispatcher.getLocomotiveBean();
-      Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " in state " + getName() + " Locomotive Dir.: " + locomotiveBean.getDirection().getDirection() + ". Will search for route from block " + departureBlock.getId() + " in  logical Dir.: " + departureBlock.getLogicalDirection() + " Arrival side is " + departureBlock.getArrivalSuffix());
 
-      int permits = RailController.avialablePermits();
-      Logger.trace("Obtaining a lock. There is currently " + permits + " available permits...");
-
-      if (RailController.tryAquireLock()) {
-        try {
-          Logger.trace("##### Locked ####");
-          if (!dispatcher.getStateMachine().isRequestStop() && dispatcher.getRailController().isAutoModeActive()) {
-            canAdvanceToNextState = dispatcher.getRouteManager().searchAndReserveRoute();
-          }
-        } finally {
-          //Make sure the lock is released
-          RailController.releaseLock();
-          Logger.trace("##### Released ####");
-        }
-      } else {
-        Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " in state " + getName() + " can't obtain a Semaphore");
-      }
+    if (!canDepart) {
+      return new WaitingState();
     }
 
-    if (canAdvanceToNextState) {
+    if (!routeReservationStarted) {
+      BlockBean departureBlock = dispatcher.getDepartureBlock();
+      LocomotiveBean locomotiveBean = dispatcher.getLocomotiveBean();
+
+      Logger.tag(TAG).debug("Dispatcher {} in state {} Locomotive Dir.: {}. Will search for route from block {} in logical Dir.: {} Arrival side is {}",
+              dispatcher.getName(), getName(), locomotiveBean.getDirection().getDirection(),
+              departureBlock.getId(), departureBlock.getLogicalDirection(), departureBlock.getArrivalSuffix());
+
+      routeReservationStarted = true;
+
+      dispatcher.getRouteManager().searchAndReserveRouteAsync(reserved -> {
+        routeReserved = reserved;
+        routeReservationCompleted = true;
+        dispatcher.wakeup();
+      });
+      return this;
+    }
+
+    if (!routeReservationCompleted) {
+      return this;
+    }
+
+    if (routeReserved) {
       dispatcher.getRouteManager().showRoute(dispatcher.getRouteBean(), Color.magenta);
       dispatcher.handleSignal(state);
 
