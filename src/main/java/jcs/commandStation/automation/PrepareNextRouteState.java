@@ -20,6 +20,7 @@ import static jcs.commandStation.automation.AbstractState.State.PREPNEXTROUTE;
 import static jcs.commandStation.automation.RailController.TAG;
 import jcs.commandStation.events.SensorEvent;
 import jcs.entities.BlockBean;
+import jcs.entities.LocomotiveBean;
 import jcs.entities.RouteBean;
 import jcs.persistence.PersistenceFactory;
 import org.tinylog.Logger;
@@ -34,7 +35,11 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
   private volatile Integer inSensorId;
   private volatile boolean nextRouteFound;
   private volatile boolean inSensorTriggered = false;
-  private volatile boolean nextRouteAvaliable = false;
+  private volatile boolean reservationCompleted;
+  private volatile boolean nextRouteAvailable;
+  private boolean reservationStarted;
+  private boolean speedReduced;
+  private int speedBeforeRoutePreparation;
   private RouteBean candidateRoute;
 
   PrepareNextRouteState() {
@@ -45,15 +50,19 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
   void onEnter(Dispatcher dispatcher) {
     super.onEnter(dispatcher);
 
-    //To avoid a ghost when the route searching is taking more time
-    //then the time it takes for the locomotive to reach the In sensor
-    //subscribe to the In sensor so that we can stop if worse comes to worst.
-    //When a route is found and the average switch time is longer than 500 ms slow down a bit to buy some time 
-    //Subscribe the IN sensor
+    LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
+
+    if (locomotive.getVelocity() != null) {
+      speedBeforeRoutePreparation = locomotive.getVelocity();
+    } else {
+      speedBeforeRoutePreparation = 0;
+    }
+
+    // Subscribe before route search so the IN sensor can stop a train that
+    // reaches the block while the next route is being prepared.
     inSensorId = dispatcher.getInSensorId();
     dispatcher.getSensorMonitor().subscribe(inSensorId, this);
 
-    // The sensor may already have become active before we subscribed.
     if (dispatcher.getSensorMonitor().isSensorActive(inSensorId)) {
       inSensorTriggered = true;
       dispatcher.changeLocomotiveVelocity(0);
@@ -76,27 +85,30 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
     dispatcher.getRouteManager().showRoute(route, Color.magenta);
     dispatcher.showBlockState(destinationBlock);
 
-    //Search for a next route...
     if (!dispatcher.getStateMachine().isRequestStop() && dispatcher.getRailController().isAutoModeActive()) {
       candidateRoute = dispatcher.getRouteManager().findNextRoute();
     }
     nextRouteFound = candidateRoute != null;
+    if (!nextRouteFound) {
+      // There is no candidate to reserve. Continue into braking immediately.
+      reservationCompleted = true;
+      return;
+    }
 
-    if (nextRouteFound) {
-      int estimatedSwitchTime = dispatcher.getRouteManager().getEstimatedSwitchTime(candidateRoute);
+    int estimatedSwitchTime = dispatcher.getRouteManager().getEstimatedSwitchTime(candidateRoute);
 
-      if (estimatedSwitchTime > 500) {
-        // Slow to speed 1 so we have more margin
-        Integer speed1 = dispatcher.getLocomotiveBean().getSpeedOne();
-        //Speed to ~10% or speed 1
-        if (speed1 == null || speed1 == 0) {
-          speed1 = 10;
-        }
-
-        dispatcher.changeLocomotiveVelocity(speed1);
-        Logger.tag(TAG).trace("Dispatcher " + dispatcher.getName() + " Reducing speed while reserving the next route. Est. switch time: (" + estimatedSwitchTime + "ms)...");
-        Logger.tag(TAG).trace("Dispatcher {} Reducing speed while reserving the next route. Est. switch time: {} ms...", dispatcher.getName(), estimatedSwitchTime);
+    //TODO: configurabe time vai properties
+    if (estimatedSwitchTime > 500 && !inSensorTriggered) {
+      Integer speedTwo = locomotive.getSpeedTwo();
+      if (speedTwo == null || speedTwo <= 0) {
+        speedTwo = 30;
       }
+
+      int reducedVelocity = Dispatcher.speedPercentageToVelocity(speedTwo);
+      dispatcher.changeLocomotiveVelocity(reducedVelocity);
+      speedReduced = true;
+      Logger.tag(TAG).debug("Dispatcher {} reducing speed to {} while reserving next route; estimated switch time {} ms",
+              dispatcher.getName(), reducedVelocity, estimatedSwitchTime);
     }
   }
 
@@ -122,53 +134,60 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
   @Override
   AbstractState execute() {
     BlockBean destinationBlock = dispatcher.getDestinationBlock();
-    Logger.debug("{} Route found for: {} in: {} Direction: {} {}Route: {} Speed: Listening for InSensorId: {} ...", (nextRouteFound ? "Next" : "No"), dispatcher.getName(), destinationBlock.getDescription(), dispatcher.getLocomotiveBean().getDirection().getDirection(), (nextRouteFound ? "Next" : ""), (nextRouteFound ? candidateRoute.getId() : dispatcher.getRouteBean().getId()), dispatcher.getLocomotiveBean().getVelocity(), inSensorId);
 
-    if (nextRouteFound) {
-      //Try to reserve the next route
-      int permits = RailController.avialablePermits();
-      Logger.trace("Obtaining a lock. There are currently {} available permits...", permits);
-      //if (permits > 0) {
-        if (RailController.tryAquireLock()) {
-          try {
-            Logger.trace("##### Locked N ####");
-            if (!dispatcher.getStateMachine().isRequestStop() && dispatcher.getRailController().isAutoModeActive()) {
-              nextRouteAvaliable = dispatcher.getRouteManager().validateAndReserveNextRoute(candidateRoute);
-            }
-          } finally {
-            //Make sure the lock is released
-            RailController.releaseLock();
-            Logger.trace("##### Released N ####");
-          }
-        } else {
-          Logger.trace("No Semaphore available");
-          nextRouteAvaliable = false;
-          nextRouteFound = false;
-        }
-      //} else {
-      //  nextRouteFound = false;
-      //  Logger.tag(TAG).trace("Dispatcher {} No semaphore permits available!", dispatcher.getName());
-      //}
+    if (nextRouteFound && !reservationStarted) {
+      if (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive()) {
+        reservationCompleted = true;
+        nextRouteAvailable = false;
+      } else {
+        reservationStarted = true;
+        dispatcher.getRouteManager().validateAndReserveNextRouteAsync(candidateRoute, success -> {
+          nextRouteAvailable = success;
+          reservationCompleted = true;
+          dispatcher.wakeup();
+        });
 
-      boolean automodeInActive = !dispatcher.getRailController().isAutoModeActive();
+        Logger.tag(TAG).debug("Dispatcher {} is preparing next route {} asynchronously; current speed {}",
+                dispatcher.getName(), candidateRoute.getId(), dispatcher.getLocomotiveBean().getVelocity());
 
-      //Check for a stop request
-      if (!nextRouteAvaliable && (dispatcher.getStateMachine().isRequestStop() || !dispatcher.isLocomotiveStarted() || automodeInActive)) {
-        nextRouteAvaliable = false;
-        rollbackNextRoute();
+        return this;
       }
     }
 
-    Logger.tag(TAG).debug("Dispatcher: {} in {} and {} Current Route: {} Speed: {} ...", dispatcher.getName(), destinationBlock.getDescription(), (nextRouteAvaliable ? "will continue" : "starts braking"), dispatcher.getRouteBean().getId(), dispatcher.getLocomotiveBean().getVelocity());
+    if (!reservationCompleted) {
+      return this;
+    }
+
+    if (nextRouteAvailable && (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive())) {
+
+      rollbackNextRoute();
+      nextRouteAvailable = false;
+    }
 
     dispatcher.handleSignal(state);
-    if (inSensorTriggered) {
-      return new ArrivedState();
-    } else if (nextRouteAvaliable) {
-      return new PassingThroughState(inSensorTriggered);
-    } else {
-      return new BrakingState(inSensorTriggered);
+
+    if (nextRouteAvailable && speedBeforeRoutePreparation > 0 && (speedReduced || inSensorTriggered)) {
+      dispatcher.changeLocomotiveVelocity(speedBeforeRoutePreparation);
+
+      Logger.tag(TAG).debug("Dispatcher {} restored speed to {} after next route reservation",
+              dispatcher.getName(), speedBeforeRoutePreparation);
     }
+
+    Logger.tag(TAG).debug("Dispatcher {} in {}: next route {}. Current speed {}. IN sensor {} triggered: {}",
+            dispatcher.getName(), destinationBlock.getDescription(),
+            nextRouteAvailable ? "reserved" : "not reserved",
+            dispatcher.getLocomotiveBean().getVelocity(), inSensorId, inSensorTriggered);
+
+    if (inSensorTriggered) {
+      // A successful reservation permits the train to continue through this
+      // block at its saved speed. A failed reservation arrives stopped and waits.
+      return new ArrivedState(nextRouteAvailable);
+    }
+
+    if (nextRouteAvailable) {
+      return new PassingThroughState(false);
+    }
+    return new BrakingState(false);
   }
 
   @Override
@@ -190,7 +209,8 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
           //Stop the locomotive!
           dispatcher.changeLocomotiveVelocity(0);
 
-          Logger.tag(TAG).debug("Dispatcher {} Occupied (in) event during next route preparation! Sensor {} Value {}", dispatcher.getName(), event.getSensorId(), (event.isActive() ? "On" : "Off"));
+          Logger.tag(TAG).debug("Dispatcher {} Occupied (in) event during next route preparation! Sensor {} Value {}",
+                   dispatcher.getName(), event.getSensorId(), (event.isActive() ? "On" : "Off"));
         }
       }
     } else {

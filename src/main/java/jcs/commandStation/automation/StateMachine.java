@@ -73,7 +73,16 @@ class StateMachine {
     suspendedForConnectionLoss = true;
     StateMachineRunner runner = stateMachineRunner;
     if (runner != null) {
-      runner.shutdown();
+      // Keep the runner and its current state alive. It must not issue state
+      // transitions or speed commands while the command station is absent.
+      runner.wakeUp();
+    }
+  }
+
+  void resumeAfterConnectionRestored() {
+    suspendedForConnectionLoss = false;
+    StateMachineRunner runner = stateMachineRunner;
+    if (runner != null) {
       runner.wakeUp();
     }
   }
@@ -103,8 +112,7 @@ class StateMachine {
   }
 
   boolean isRunning() {
-    return !suspendedForConnectionLoss
-            && stateMachineRunner != null && stateMachineRunner.isAlive();
+    return stateMachineRunner != null && stateMachineRunner.isAlive();
   }
 
   boolean isRequestStop() {
@@ -286,6 +294,7 @@ class StateMachine {
     private final long threadSleepMillis;
 
     private volatile boolean running = true;
+    private boolean wakeRequested;
 
     StateMachineRunner(StateMachine stateMachine) {
       super(stateMachine.getDispatcher().getThreadGroup(), "STM->" + stateMachine.getDispatcher().getLocomotiveBean().getName().toUpperCase());
@@ -304,7 +313,22 @@ class StateMachine {
     @Override
     public void run() {
       try {
-        while (running && !suspendedForConnectionLoss) {
+        while (running) {
+
+          synchronized (lock) {
+            while (running && suspendedForConnectionLoss) {
+              try {
+                lock.wait();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                running = false;
+                break;
+              }
+            }
+          }
+          if (!running) {
+            break;
+          }
 
           if (Logger.isTraceEnabled() && 1 == 2) {
             BlockBean departureBlock = dispatcher.getDepartureBlock();
@@ -343,13 +367,14 @@ class StateMachine {
             Logger.trace(">>" + sb.toString());
           }
 
-          // The connection can disappear while executeState() is working.
+          // A disconnect pauses the dispatcher. It does not terminate the
+          // runner or discard this state's sensor subscriptions.
           if (suspendedForConnectionLoss) {
-            break;
+            continue;
           }
           boolean stateChanged = stateMachine.executeState();
           if (suspendedForConnectionLoss) {
-            break;
+            continue;
           }
 
           if (!running || stopAtSafeState()) {
@@ -359,7 +384,10 @@ class StateMachine {
           if (!stateChanged) {
             try {
               synchronized (lock) {
-                lock.wait(threadSleepMillis);
+                if (!wakeRequested) {
+                  lock.wait(threadSleepMillis);
+                }
+                wakeRequested = false;
               }
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
@@ -376,7 +404,9 @@ class StateMachine {
           dispatcher.changeLocomotiveVelocity(0);
         }
 
-        dispatcher.locomotiveStarted = false;
+        if (!suspendedForConnectionLoss) {
+          dispatcher.locomotiveStarted = false;
+        }
         running = false;
         Logger.tag(TAG).debug("StateMachineThread {} finished...", stateMachine.getDispatcher().getName());
       }
@@ -384,7 +414,8 @@ class StateMachine {
 
     void wakeUp() {
       synchronized (lock) {
-        lock.notify();
+        wakeRequested = true;
+        lock.notifyAll();
       }
     }
   }

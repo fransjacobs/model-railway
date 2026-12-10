@@ -16,11 +16,15 @@
 package jcs.commandStation.automation;
 
 import java.awt.Color;
-import static java.time.Instant.now;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import jcs.JCS;
 import static jcs.commandStation.automation.RailController.TAG;
 import jcs.commandStation.events.AccessoryEvent;
@@ -43,6 +47,20 @@ import org.tinylog.Logger;
  */
 class RouteManager {
 
+  private volatile boolean switched;
+
+  private static final ExecutorService NEXT_ROUTE_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
+    Thread thread = new Thread(task, "JCS-NEXT-ROUTE-RESERVATION");
+    thread.setDaemon(true);
+    return thread;
+  });
+
+  private static final ScheduledExecutorService NEXT_ROUTE_TIMER = Executors.newSingleThreadScheduledExecutor(task -> {
+    Thread thread = new Thread(task, "JCS-NEXT-ROUTE-TIMER");
+    thread.setDaemon(true);
+    return thread;
+  });
+
   private final Dispatcher dispatcher;
   private volatile boolean swapLocomotiveDirection;
   private volatile Direction logicalDirection;
@@ -58,6 +76,31 @@ class RouteManager {
     } else {
       return false;
     }
+  }
+
+  void searchAndReserveRouteAsync(Consumer<Boolean> completion) {
+    NEXT_ROUTE_EXECUTOR.execute(() -> {
+      boolean reserved = false;
+      boolean lockAcquired = RailController.tryAquireLock();
+
+      try {
+        if (lockAcquired && isRoutePreparationActive() && searchRoute()) {
+          reserved = reserveRoute();
+        } else if (!lockAcquired) {
+          Logger.tag(TAG).debug("Dispatcher {} could not acquire route-reservation lock; it will retry",
+                  dispatcher.getName());
+        }
+      } catch (RuntimeException ex) {
+        Logger.tag(TAG).error("Dispatcher {} failed to reserve a route: {}",
+                dispatcher.getName(), ex.getMessage());
+      } finally {
+        if (lockAcquired) {
+          RailController.releaseLock();
+        }
+      }
+
+      completeAfterSwitchTime(route, reserved, completion);
+    });
   }
 
   boolean searchRoute() {
@@ -88,7 +131,6 @@ class RouteManager {
 
     // Nothing usable in current direction.
     if (checkedRoutes.isEmpty() && commuter && departureBlock.isAllowDirectionChange()) {
-
       Direction reversedDirection = LocomotiveBean.toggle(logicalDirection);
       String reversedSuffix = "-".equals(departureSuffix) ? "+" : "-";
 
@@ -131,6 +173,7 @@ class RouteManager {
   private List<RouteBean> filterUsableRoutes(List<RouteBean> routes, boolean commuter) {
     List<RouteBean> checkedRoutes = new ArrayList<>();
     LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
+
     int trainLenght;
     if (locomotive.getTrainLength() != null) {
       trainLenght = locomotive.getTrainLength();
@@ -226,10 +269,11 @@ class RouteManager {
       for (RouteElementBean reb : turnouts) {
         AccessoryBean.AccessoryValue av = reb.getAccessoryValue();
         AccessoryBean turnout = reb.getTileBean().getAccessoryBean();
+
         Logger.trace("Setting Turnout {}, [{}] to: {}", turnout.getName(), turnout.getAddress(), av.getValue());
         switchAccessory(turnout, av);
 
-        //TODO: configurable wait time between switches
+        //TODO: configurable wait time between commanding
         pause(150);
       }
       Logger.trace("Turnouts set for {}", route);
@@ -292,6 +336,7 @@ class RouteManager {
 
   Integer getEstimatedSwitchTime(RouteBean route) {
     Integer ast = PersistenceFactory.getService().getAverageAccessorySwitchTime(route);
+    Logger.trace("Estimated Switchtime for route {}: {}", route.getId(), ast);
     return ast;
   }
 
@@ -381,6 +426,57 @@ class RouteManager {
     return selectRandomRoute(candidates);
   }
 
+  void validateAndReserveNextRouteAsync(RouteBean candidateRoute, Consumer<Boolean> completion) {
+    NEXT_ROUTE_EXECUTOR.execute(() -> {
+      boolean reserved = false;
+      boolean lockAcquired = RailController.tryAquireLock();
+      try {
+        if (lockAcquired && isRoutePreparationActive()) {
+          reserved = validateAndReserveNextRoute(candidateRoute);
+        } else if (!lockAcquired) {
+          Logger.tag(TAG).debug("Dispatcher {} could not acquire route-reservation lock; it will brake", dispatcher.getName());
+        }
+      } catch (RuntimeException ex) {
+        dispatcher.setNextRouteBean(null);
+        Logger.tag(TAG).error("Dispatcher {} failed to reserve next route {}: {}",
+                dispatcher.getName(), candidateRoute == null ? null : candidateRoute.getId(), ex.getMessage());
+      } finally {
+        if (lockAcquired) {
+          RailController.releaseLock();
+        }
+      }
+
+      completeAfterSwitchTime(candidateRoute, reserved, completion);
+    });
+  }
+
+  private void completeAfterSwitchTime(RouteBean reservedRoute, boolean reserved, Consumer<Boolean> completion) {
+    if (!reserved) {
+      completion.accept(false);
+      return;
+    }
+
+    Integer estimatedSwitchTime = getEstimatedSwitchTime(reservedRoute);
+    int waitMillis = estimatedSwitchTime == null ? 0 : estimatedSwitchTime;
+    if (waitMillis <= 500) {
+      Logger.tag(TAG).debug("Dispatcher {} route {} is ready; estimated switch time {} ms is within the 500 ms allowance",
+              dispatcher.getName(), reservedRoute.getId(), waitMillis);
+      completion.accept(true);
+      return;
+    }
+
+    // The command station acknowledgement only confirms that it received
+    // the command. Keep route preparation pending for the configured switch
+    // time so the turnout has time to move physically.
+    Logger.tag(TAG).debug("Dispatcher {} route {} is reserved; waiting {} ms for the estimated switch time to elapse",
+            dispatcher.getName(), reservedRoute.getId(), waitMillis);
+    NEXT_ROUTE_TIMER.schedule(() -> {
+      Logger.tag(TAG).debug("Dispatcher {} estimated switch time elapsed; route {} is ready",
+              dispatcher.getName(), reservedRoute.getId());
+      completion.accept(true);
+    }, waitMillis, TimeUnit.MILLISECONDS);
+  }
+
   boolean validateAndReserveNextRoute(RouteBean candidateRoute) {
     if (candidateRoute == null) {
       return false;
@@ -416,7 +512,7 @@ class RouteManager {
       return false;
     }
 
-    //Only now does the candidate become the real next route.
+    // Only now does the candidate become the real next route.
     dispatcher.setNextRouteBean(validatedRoute);
     return reserveNextRoute();
   }
@@ -425,70 +521,111 @@ class RouteManager {
     LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
     RouteBean nextRoute = dispatcher.getNextRouteBean();
 
-    if (nextRoute == null) {
+    if (nextRoute == null || !isRoutePreparationActive()) {
+      dispatcher.setNextRouteBean(null);
       return false;
     }
     Logger.trace("Reserving next route {}", nextRoute);
 
-    if (nextRouteNotOverlapped(nextRoute)) {
+    if (!nextRouteNotOverlapped(nextRoute)) {
+      dispatcher.setNextRouteBean(null);
+      Logger.trace("{} NOT Locked because it conflicts with another route", nextRoute);
+      return false;
+    }
+
+    BlockBean nextDestinationBlock = dispatcher.getNextDestinationBlock();
+    boolean routeLockSet = false;
+    try {
       nextRoute.setLocked(true);
+      //routeLockSet = true;
       PersistenceFactory.getService().persistRouteOnly(nextRoute);
 
       String nextDestinationTileId = nextRoute.getToTileId();
       String nextArrivalSuffix = nextRoute.getToSuffix();
-      Logger.tag(TAG).debug("Next Destination: " + nextDestinationTileId + " Arrival on the " + nextArrivalSuffix + " side of the block. Loco direction: " + locomotive.getDispatcherDirection());
+
+      Logger.tag(TAG).debug("Next Destination: {} Arrival on the {} side of the block. Loco direction: {}",
+              nextDestinationTileId, nextArrivalSuffix, locomotive.getDispatcherDirection());
 
       BlockBean departureBlock = dispatcher.getDestinationBlock();
-      BlockBean nextDestinationBlock = dispatcher.getNextDestinationBlock();
-
       nextDestinationBlock.setBlockState(BlockBean.BlockState.LOCKED);
       nextDestinationBlock.setLocomotive(locomotive);
       nextDestinationBlock.setArrivalSuffix(nextArrivalSuffix);
       nextDestinationBlock.setLogicalDirection(departureBlock.getLogicalDirection());
 
-      // Set Turnouts in the right state
       List<RouteElementBean> turnouts = getTurnouts(nextRoute);
       Logger.trace("There are {} turnouts in the next route.", turnouts.size());
 
       int turnoutCount = turnouts.size();
       int turnoutIdx = 0;
       for (RouteElementBean reb : turnouts) {
+        if (!isRoutePreparationActive()) {
+          rollbackNextRouteReservation(nextRoute);
+          return false;
+        }
+
         AccessoryBean.AccessoryValue av = reb.getAccessoryValue();
         AccessoryBean turnout = reb.getTileBean().getAccessoryBean();
         Logger.tag(TAG).debug("Setting Turnout {} [{}] to : {}", turnout.getName(), turnout.getAddress(), av.getValue());
 
-        boolean switchedOk = switchAccessory(turnout, av);
-        if (!switchedOk) {
-          Logger.tag(TAG).warn("Accessory {} with address {} Timed out on switch command to {}!", turnout.getName(), turnout.getAddress(), av.getValue());
+        if (!switchAccessory(turnout, av, this::isRoutePreparationActive)) {
+          Logger.tag(TAG).warn("Accessory {} with address {} timed out or route preparation was cancelled on switch command to {}; rejecting next route",
+                  turnout.getName(), turnout.getAddress(), av.getValue());
+          rollbackNextRouteReservation(nextRoute);
+          return false;
         }
 
         turnoutIdx++;
-        //No need to wait...
         if (turnoutCount > turnoutIdx) {
-          //TODO configurable wait time between switches
           pause(100);
         }
       }
-      Logger.trace("Dispatcher " + dispatcher.getName() + " Turnouts set for " + nextRoute);
+      Logger.trace("Dispatcher {} turnouts set for next route {}", dispatcher.getName(), nextRoute.getId());
 
       PersistenceFactory.getService().persist(nextDestinationBlock);
-      dispatcher.setNextRouteBean(nextRoute);
-
       showRoute(nextRoute, Color.yellow);
-      Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " next route: " + nextRoute.getId() + " is Locked");
+      Logger.tag(TAG).debug("Dispatcher {} next route {} is locked", dispatcher.getName(), nextRoute.getId());
 
       dispatcher.showBlockState(nextDestinationBlock);
-
       return true;
-    } else {
-      //Can't lock nextRoute
-      nextRoute.setLocked(false);
-      dispatcher.setNextRouteBean(null);
-      //PersistenceFactory.getService().persist(nextRoute);
-      Logger.trace(nextRoute + " NOT Locked");
-
-      return false;
+    } catch (RuntimeException ex) {
+      if (routeLockSet) {
+        rollbackNextRouteReservation(nextRoute);
+      } else {
+        dispatcher.setNextRouteBean(null);
+      }
+      throw ex;
     }
+  }
+
+  private boolean isRoutePreparationActive() {
+    StateMachine stateMachine = dispatcher.getStateMachine();
+    return dispatcher.getRailController().isAutoModeActive()
+            && stateMachine != null
+            && !stateMachine.isRequestStop()
+            && !stateMachine.isSuspendedForConnectionLoss();
+  }
+
+  private void rollbackNextRouteReservation(RouteBean nextRoute) {
+    if (nextRoute == null) {
+      dispatcher.setNextRouteBean(null);
+      return;
+    }
+
+    BlockBean nextDestinationBlock = PersistenceFactory.getService().getBlockByTileId(nextRoute.getToTileId());
+    if (nextDestinationBlock != null
+            && dispatcher.getLocomotiveId().equals(nextDestinationBlock.getLocomotiveId())) {
+      nextDestinationBlock.setBlockState(BlockBean.BlockState.FREE);
+      nextDestinationBlock.setArrivalSuffix(null);
+      nextDestinationBlock.setLocomotive(null);
+      PersistenceFactory.getService().persist(nextDestinationBlock);
+      dispatcher.showBlockState(nextDestinationBlock);
+    }
+
+    nextRoute.setLocked(false);
+    PersistenceFactory.getService().persistRouteOnly(nextRoute);
+    dispatcher.resetRoute(nextRoute);
+    dispatcher.setNextRouteBean(null);
+    Logger.tag(TAG).debug("Dispatcher {} rolled back unconfirmed next route {}", dispatcher.getName(), nextRoute.getId());
   }
 
   void pause(int millis) {
@@ -499,25 +636,30 @@ class RouteManager {
     }
   }
 
-  private volatile boolean switched;
-
   boolean switchAccessory(AccessoryBean accessory, AccessoryBean.AccessoryValue value) {
+    return switchAccessory(accessory, value, () -> true);
+  }
+
+  private boolean switchAccessory(AccessoryBean accessory, AccessoryBean.AccessoryValue value, BooleanSupplier continueWaiting) {
+
     AccessoryListener al = new AccessoryListener(accessory, value, this);
     try {
       switched = false;
       JCS.getJcsCommandStation().addAccessoryEventListener(accessory.getId(), al);
+
       long started = System.nanoTime();
       long timemax = started + TimeUnit.SECONDS.toNanos(5);
+
+      Logger.trace("Accessory: {} Address: {} Protocol: {} Switchtime: {}", accessory.getId(), accessory.getAddress(), accessory.getProtocol(), accessory.getSwitchTime());
 
       JCS.getJcsCommandStation().switchAccessory(accessory, value);
       Logger.trace("Switched Accessory {} to: {} Waiting for command confirmation...", accessory.getId(), value);
 
       while (!switched && System.nanoTime() < timemax) {
-        pause(10);
-
-        if (Thread.currentThread().isInterrupted()) {
+        if (Thread.currentThread().isInterrupted() || !continueWaiting.getAsBoolean()) {
           return false;
         }
+        pause(10);
       }
 
       long elapsedMs = TimeUnit.NANOSECONDS.toMillis(
@@ -534,6 +676,7 @@ class RouteManager {
       } else {
         Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " has switched accessory " + accessory.getId() + " to " + value + " in " + elapsedMs + " ms.");
       }
+
       return switched;
     } catch (Exception e) {
       Logger.tag(TAG).error("Dispatcher " + dispatcher.getName() + " Error switching accessory " + accessory.getId() + " to " + value + " Cause: " + e.getMessage());

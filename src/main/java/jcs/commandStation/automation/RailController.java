@@ -184,69 +184,75 @@ public final class RailController {
       fireStatusListeners(STOPPED);
       return false;
     }
-    if (JCS.getJcsCommandStation().isPowerOn()) {
-      if (sensorMonitor != null && sensorMonitor.isRunning()) {
+
+    commandStationBean = JCS.getJcsCommandStation().getCommandStationBean();
+    if (sensorMonitor != null && sensorMonitor.isRunning()) {
+      if (automodeOn) {
         Logger.trace("Already running");
         return true;
-      } else {
-        commandStationBean = JCS.getJcsCommandStation().getCommandStationBean();
-        sensorMonitor = new SensorMonitor(threadGroup);
-
-        long now = System.currentTimeMillis();
-        long start = now;
-        long timeout = now + THREADSTART_TIMEOUT;
-
-        sensorMonitor.start();
-
-        //On the first session restore the save locomotive functions
-        boolean restoreFunctionsEverySession = Boolean.parseBoolean("restore.functions.every.session");
-        if (!functionsRestored || restoreFunctionsEverySession) {
-          restoreLocomotiveDirectionAndFunctions();
-          functionsRestored = true;
-        }
-
-        boolean monitorStarted = sensorMonitor.isRunning();
-        while (!monitorStarted && now < timeout) {
-          monitorStarted = sensorMonitor.isRunning();
-          now = System.currentTimeMillis();
-        }
-
-        Logger.trace("SensorMonitor Initialized in " + (now - start) + " ms...");
-        // A connection loss might have happened during sensor initialization.
-        if (suspendedForConnectionLoss || !JCS.getJcsCommandStation().isConnected()) {
-          sensorMonitor.stopMonitor();
-          return false;
-        }
-        automodeOn = true;
-
-        if (suspendedForConnectionLoss) {
-          sensorMonitor.stopMonitor();
-          return false;
-        }
-
-        //TODO: Do this every time the Automode is started or just once?
-        //restoreLocomotiveFunctions();
-        if (suspendedForConnectionLoss) {
-          return false;
-        }
-        prepareAllDispatchers();
-        if (suspendedForConnectionLoss) {
-          // Emergency suspension has already been requested.
-          // Never advertise STARTED after the controller was lost.
-          return false;
-        }
-
-        Logger.tag(TAG).debug("Railway Controller Auto Drive initialized with " + dispatchers.size() + " Dispatchers");
-        fireStatusListeners(STARTED);
       }
 
-      return automodeOn;
-    } else {
-      Logger.tag(TAG).warn("Can't start Automode, Command Station Power is Off!");
-      //enqueCommand(new RailControllerCommand(CMD_FIRE_STATUS_LST, "automode.stopped"));
-      fireStatusListeners(STOPPED);
+      // The monitor remained alive while the command station was
+      // disconnected. Restart dispatchers only after an explicit user action.
+      automodeOn = true;
+      prepareAllDispatchers();
+      if (suspendedForConnectionLoss) {
+        return false;
+      }
+      Logger.tag(TAG).debug("Railway Controller Auto Drive resumed with " + dispatchers.size() + " Dispatchers");
+      fireStatusListeners(STARTED);
+      return true;
+    }
+
+    sensorMonitor = new SensorMonitor(threadGroup);
+
+    long now = System.currentTimeMillis();
+    long start = now;
+    long timeout = now + THREADSTART_TIMEOUT;
+
+    sensorMonitor.start();
+
+    // On the first session restore the saved locomotive functions.
+    boolean restoreFunctionsEverySession = Boolean.parseBoolean("restore.functions.every.session");
+    if (!functionsRestored || restoreFunctionsEverySession) {
+      restoreLocomotiveDirectionAndFunctions();
+      functionsRestored = true;
+    }
+
+    boolean monitorStarted = sensorMonitor.isRunning();
+    while (!monitorStarted && now < timeout) {
+      monitorStarted = sensorMonitor.isRunning();
+      now = System.currentTimeMillis();
+    }
+
+    Logger.trace("SensorMonitor Initialized in " + (now - start) + " ms...");
+    // A connection loss might have happened during sensor initialization.
+    if (suspendedForConnectionLoss || !JCS.getJcsCommandStation().isConnected()) {
+      sensorMonitor.stopMonitor();
       return false;
     }
+    automodeOn = true;
+
+    if (suspendedForConnectionLoss) {
+      sensorMonitor.stopMonitor();
+      return false;
+    }
+
+    // TODO: Do this every time the Automode is started or just once?
+    // restoreLocomotiveFunctions();
+    if (suspendedForConnectionLoss) {
+      return false;
+    }
+    prepareAllDispatchers();
+    if (suspendedForConnectionLoss) {
+      // Emergency suspension has already been requested.
+      // Never advertise STARTED after the controller was lost.
+      return false;
+    }
+
+    Logger.tag(TAG).debug("Railway Controller Auto Drive initialized with " + dispatchers.size() + " Dispatchers");
+    fireStatusListeners(STARTED);
+    return automodeOn;
   }
 
   public boolean isAutoModeActive() {
@@ -281,9 +287,9 @@ public final class RailController {
    * Emergency suspension after the command station disappears.
    *
    * Unlike stopAutoMode(), this does not wait for sensors, clear dispatchers, reset routes or alter the persisted railway position. It deliberately does NOT send locomotive speed commands over a dead
-   * link.
+   * link. The sensor monitor thread remains registered but ignores sensor events until the connection returns.
    *
-   * The operator must explicitly restart Automode after reconnection.
+   * After reconnection, the preserved dispatchers resume only to finish their current routes. Automatic route selection stays off until explicitly enabled again.
    */
   public void suspendForConnectionLoss() {
     if (suspendedForConnectionLoss) {
@@ -291,14 +297,17 @@ public final class RailController {
     }
     suspendedForConnectionLoss = true;
     ghostRecovery = false;
+    boolean wasAutomodeOn = automodeOn;
     automodeOn = false;
 
     if (sensorMonitor == null && dispatchers.isEmpty() && !STARTED.equals(status)) {
       return;
     }
 
-    Logger.tag(TAG).warn("Command station lost: suspending automatic driving");
-    fireStatusListeners(STOPPING);
+    Logger.tag(TAG).warn("Command station lost: disabling automatic route selection and preserving dispatcher routes");
+    if (wasAutomodeOn) {
+      fireStatusListeners(STOPPING);
+    }
 
     for (Dispatcher dispatcher : new HashSet<>(dispatchers.values())) {
       dispatcher.suspendForConnectionLoss();
@@ -306,12 +315,31 @@ public final class RailController {
 
     SensorMonitor monitor = sensorMonitor;
     if (monitor != null) {
-      monitor.stopMonitor();
+      monitor.suspendForConnectionLoss();
     }
-    // No joins here: this method may be called by a connection notification.
-    // The monitor and state-machine threads are asked to exit asynchronously.
-    sensorMonitor = null;
-    fireStatusListeners(STOPPED);
+
+    // Keep the dispatcher registrations and current routes. On reconnect the
+    // runners can finish those routes, but automodeOn remains false.
+    if (wasAutomodeOn) {
+      fireStatusListeners(STOPPED);
+    }
+  }
+
+  /**
+   * Resume sensor processing and the preserved dispatcher states.
+   */
+  public void connectionRestored() {
+    SensorMonitor monitor = sensorMonitor;
+    if (monitor != null) {
+      monitor.resumeAfterConnectionRestored();
+    }
+    if (suspendedForConnectionLoss) {
+      suspendedForConnectionLoss = false;
+      for (Dispatcher dispatcher : new HashSet<>(dispatchers.values())) {
+        dispatcher.resumeAfterConnectionRestored();
+      }
+      Logger.tag(TAG).info("Command station restored: resumed {} preserved dispatchers", dispatchers.size());
+    }
   }
 
   // Called by the active monitor before issuing track STOP. No joins here.
@@ -521,7 +549,6 @@ public final class RailController {
       }
 
       dispatcher.removeAllStateEventListeners();
-      //enqueCommand(new RailControllerCommand(CMD_FIRE_STATUS_LST, "dispatcher.removed." + locomotiveBean.getName()));
     }
   }
 

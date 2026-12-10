@@ -781,7 +781,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     leftPanel.setPreferredSize(new Dimension(225, 772));
     leftPanel.setLayout(new BorderLayout(1, 1));
 
-    locoSplitPane.setDividerLocation(350);
+    locoSplitPane.setDividerLocation(450);
     locoSplitPane.setOrientation(JSplitPane.VERTICAL_SPLIT);
     locoSplitPane.setToolTipText("");
     locoSplitPane.setName("locoSplitPane"); // NOI18N

@@ -200,15 +200,20 @@ public class Dispatcher {
   }
 
   /**
-   * Stop the automation thread without discarding dispatcher, state or route.
-   * No TCP/CAN commands are attempted while the CS is unavailable.
+   * Stop the automation thread without discarding dispatcher, state or route. No TCP/CAN commands are attempted while the CS is unavailable.
    */
   void suspendForConnectionLoss() {
     StateMachine current = stateMachine;
     if (current != null) {
       current.suspendForConnectionLoss();
     }
-    locomotiveStarted = false;
+  }
+
+  void resumeAfterConnectionRestored() {
+    StateMachine current = stateMachine;
+    if (current != null) {
+      current.resumeAfterConnectionRestored();
+    }
   }
 
   public void stopLocomotive() {
@@ -453,6 +458,16 @@ public class Dispatcher {
       Logger.tag(TAG).debug("Dispatcher {} Signal {} set to: {}.", getName(), signal.getId(), newValue);
     }
     return delayStart;
+  }
+
+  private static final int JCS_VELOCITY_MAX = 1024;
+
+  /**
+   * Convert a configured speed percentage to JCS's 0..1024 velocity scale.
+   */
+  static int speedPercentageToVelocity(int percentage) {
+    int boundedPercentage = Math.max(0, Math.min(100, percentage));
+    return (int) Math.round((boundedPercentage / 100.0) * JCS_VELOCITY_MAX);
   }
 
   void changeLocomotiveVelocity(double velocity) {

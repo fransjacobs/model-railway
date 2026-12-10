@@ -81,14 +81,13 @@ class DepartingState extends AbstractState {
     if (!alreadyMoving) {
       //Speed to ~75% or speed 3
       Integer speed3 = locomotive.getSpeedThree();
-      if (speed3 == null || speed3 == 0) {
+      if (speed3 == null || speed3 <= 0) {
         speed3 = 75;
       }
 
-      int fullscale = locomotive.getTachoMax();
-      double velocity = (speed3 / (double) fullscale) * 1000;
+      int velocity = Dispatcher.speedPercentageToVelocity(speed3);
       dispatcher.changeLocomotiveVelocity(velocity);
-      locomotive.setVelocity((int) velocity);
+      locomotive.setVelocity(velocity);
     } else {
       Logger.tag(TAG).debug("Dispatcher {} continuing through block {} with velocity {}", dispatcher.getName(), departureBlock.getId(), locomotive.getVelocity());
     }

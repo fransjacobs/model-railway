@@ -116,7 +116,17 @@ class ArrivedState extends AbstractState {
     dispatcher.resetRoute(route);
     dispatcher.setRouteBean(null);
 
-    if (dispatcher.getNextRouteBean() != null && dispatcher.getNextRouteBean().isLocked()) {
+    boolean stopAfterCurrentRoute = alwaysStop
+            || !dispatcher.getRailController().isAutoModeActive()
+            || dispatcher.getStateMachine().isRequestStop()
+            || !dispatcher.isLocomotiveStarted();
+    if (stopAfterCurrentRoute && dispatcher.getNextRouteBean() != null) {
+      releaseNextRoute();
+    }
+
+    if (!stopAfterCurrentRoute && dispatcher.getNextRouteBean() != null
+            && dispatcher.getNextRouteBean().isLocked()) {
+
       Logger.tag(TAG).debug("Dispatcher {} is continuing with route: {}",
               dispatcher.getName(), dispatcher.getNextRouteBean().getId());
 
@@ -129,6 +139,7 @@ class ArrivedState extends AbstractState {
 
       Logger.tag(TAG).debug("Dispatcher {} New departure: {} New destination: {} ...",
               dispatcher.getName(), departureBlock.getId(), destinationBlock.getId());
+
       String arrivalSuffix = route.getToSuffix();
       String departureSuffix = route.getFromSuffix();
 
@@ -176,16 +187,11 @@ class ArrivedState extends AbstractState {
       nextRoutePrepared = true;
     }
 
-    //Check to which next state we can switch
-    boolean automodeInActive = !dispatcher.getRailController().isAutoModeActive();
-    automodeInActive = automodeInActive && !dispatcher.isLocomotiveStarted();
-
     //refresh
     locomotive = dispatcher.getLocomotiveBean();
-
     Logger.tag(TAG).debug("Dispatcher " + dispatcher.getName() + " Arrived in " + destinationBlock.getDescription() + " next Route " + (nextRoutePrepared ? "is" : "is not") + " prepared. Direction: " + locomotive.getDirection() + (dispatcher.getRouteBean() != null ? " Route: " + dispatcher.getRouteBean().getId() : "") + " Velocity: " + locomotive.getVelocity() + "...");
 
-    if (alwaysStop || automodeInActive || !nextRoutePrepared) {
+    if (stopAfterCurrentRoute || !nextRoutePrepared) {
       return new WaitingState();
     } else {
       if (passingThrough) {
@@ -193,6 +199,31 @@ class ArrivedState extends AbstractState {
       }
       return new DepartingState();
     }
+  }
+
+  private void releaseNextRoute() {
+    RouteBean nextRoute = dispatcher.getNextRouteBean();
+    if (nextRoute == null) {
+      return;
+    }
+
+    BlockBean nextDestination = dispatcher.getNextDestinationBlock();
+    if (nextDestination != null && java.util.Objects.equals(dispatcher.getLocomotiveId(), nextDestination.getLocomotiveId())) {
+      nextDestination.setLocomotive(null);
+      nextDestination.setBlockState(BlockBean.BlockState.FREE);
+      nextDestination.setArrivalSuffix(null);
+      nextDestination.setLogicalDirection(null);
+      PersistenceFactory.getService().persist(nextDestination);
+      dispatcher.showBlockState(nextDestination);
+    }
+
+    nextRoute.setLocked(false);
+    PersistenceFactory.getService().persist(nextRoute);
+    dispatcher.resetRoute(nextRoute);
+    dispatcher.setNextRouteBean(null);
+
+    Logger.tag(TAG).debug("Dispatcher {} released reserved next route {} because it must stop after the current block",
+            dispatcher.getName(), nextRoute.getId());
   }
 
   @Override
