@@ -5,7 +5,7 @@
 🎯 *An open-source project for model railway automation.*
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)  
-[![Release](https://img.shields.io/github/v/release/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/releases)  
+[![Latest stable release](https://img.shields.io/github/v/release/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/releases/latest)  
 [![GitHub issues](https://img.shields.io/github/issues-raw/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/issues) <br>
 [![Model Railroad Automation](https://img.shields.io/badge/Model_Railroad-Automation-blue)]()  
 [![Java CI with Maven](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml/badge.svg?branch=master)](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml)  
@@ -117,7 +117,7 @@ If you would like to try JCS yourself, that is greatly appreciated!
 
 Before you begin, make sure your layout meets a few requirements:
 
-- Each block must have **at least 2 feedback sensors**.  
+- Each block must have **two feedback sensors**: an Enter sensor and an In sensor.  
 - A **turnout** must not be part of a block.  
 - Your layout must contain **at least 2 blocks**.  
 
@@ -134,11 +134,9 @@ Before starting JCS, make sure you have the following:
 
 ### 💾 Download a prebuilt release
 
-The latest stable version is **v0.0.3** (released on November 24, 2025):  
+Download the [latest stable release](https://github.com/fransjacobs/model-railway/releases/latest). The release badge above shows its version. Release candidates and older versions are available in the [full release history](https://github.com/fransjacobs/model-railway/releases).  
 
-- First fully automated train-running release  
-- Executable files for **Windows, macOS, Linux**, plus a **cross-platform Uber-JAR**  
-- For complete release notes and the changelog, see the [Releases section](https://github.com/fransjacobs/model-railway/releases)  
+- Release notes and downloads for each version are listed on its GitHub release page.  
 
 > Tip: The Uber-JAR can be started directly with `java -jar jcs-uber.jar` without additional dependencies.
 
@@ -153,7 +151,7 @@ If you prefer to build JCS yourself:
 
 Get started quickly with JCS using the following resources:
 
-- **Walkthrough**: [JCS_SETUP_NL.md](JCS_SETUP.md) — Step-by-step instructions for preparing your layout and starting the application.  
+- **Walkthrough**: [JCS_SETUP.md](JCS_SETUP.md) — Step-by-step instructions for preparing your layout and starting the application.  
 - **Driving and Automation Guide**: [DRIVING.md](DRIVING.md) — Learn how to control trains manually or with Autopilot.  
 - **Interface Documentation**: [INTERFACES.md](INTERFACES.md) — Detailed information about connecting command stations, sensors, and blocks.  
 

@@ -7,3 +7,6 @@ src/main/resources/media/Thumbs.db:encryptable
 dependency-reduced-pom.xml
 /jdeploy/
 /nbproject/private
+assets.zip
+licenses.zip
+src.zip

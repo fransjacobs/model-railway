@@ -5,7 +5,7 @@
 🎯 *Een open source project voor modelspoor automatisering.*
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](#license)  
-[![Release](https://img.shields.io/github/v/release/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/releases)  
+[![Nieuwste stabiele release](https://img.shields.io/github/v/release/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/releases/latest)  
 [![GitHub issues](https://img.shields.io/github/issues-raw/fransjacobs/model-railway)](https://github.com/fransjacobs/model-railway/issues) <br>
 [![Model Railroad Automation](https://img.shields.io/badge/Model_Railroad-Automation-blue)]()  
 [![Java CI with Maven](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml/badge.svg?branch=master)](https://github.com/fransjacobs/model-railway/actions/workflows/maven.yml)  
@@ -117,7 +117,7 @@ Als je JCS zelf wilt uitproberen wordt dat zeer gewaardeerd!
 
 Voordat je begint, zorg ervoor dat je layout aan een paar eisen voldoet:
 
-- Elk blok moet **ten minste 2 feedbacksensoren** hebben.  
+- Elk blok moet **twee terugmeldsensoren** hebben: een Enter-sensor en een In-sensor.  
 - Een **wissel** mag geen onderdeel zijn van een blok.  
 - Je layout moet **minimaal 2 blokken** bevatten.  
 
@@ -134,11 +134,9 @@ Voordat je JCS start, zorg ervoor dat je het volgende hebt:
 
 ### 💾 Download een Prebuilt Release
 
-De nieuwste stabiele versie is **v0.0.3** (uitgebracht op 24 november 2025):  
+Download de [nieuwste stabiele release](https://github.com/fransjacobs/model-railway/releases/latest). De badge hierboven toont het versienummer. Release candidates en oudere versies zijn beschikbaar in het [volledige release-overzicht](https://github.com/fransjacobs/model-railway/releases).  
 
-- Eerste volledig geautomatiseerde rijversie  
-- Uitvoerbare bestanden voor **Windows, macOS, Linux** en een **cross-platform Uber-JAR**  
-- Voor volledige release-notes en changelog, zie de [Releases sectie](https://github.com/fransjacobs/model-railway/releases)  
+- Release-notes en downloads per versie staan op de GitHub releasepagina.  
 
 > Tip: De Uber-JAR kan direct gestart worden met `java -jar jcs-uber.jar` zonder extra dependencies.
 
@@ -155,7 +153,7 @@ Begin snel met JCS met de volgende bronnen:
 
 - **Walkthrough**: [JCS_SETUP_NL.md](JCS_SETUP_NL.md) — Stapsgewijze instructies voor het klaarzetten van je layout en starten van de applicatie.  
 - **Rijden en Automatisering Gids**: [DRIVING_NL.md](DRIVING_NL.md) — Leer treinen handmatig of met Autopilot te besturen.  
-- **Interface Documentatie**: [INTERFACES.md](INTERFACES.md) — Gedetailleerde info over het aansluiten van commandostations, sensoren en blokken.  
+- **Interface documentatie (Engelstalig)**: [INTERFACES.md](INTERFACES.md) — Technische referentie voor HSI-S88 en LocoNet. Er is nog geen Nederlandse versie.  
 
 > Tip: Begin met een kleine layout en een paar treinen om functies te ontdekken voordat je opschaalt naar grotere layouts.
 
