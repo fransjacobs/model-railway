@@ -8,13 +8,13 @@ This guide explains how to configure JCS for a layout and automatically run trai
 For the purpose of this guide the following Layout is used.
 ![Test Layout](assets/testlayout.png)
 
-This layout consist out of 4 blocks and 2 switches.
-Every block has 2 sensors, in total there are 8 sensors used.
-What is a Block? A block is a part of track where one train can be without hindering other routes. In JCS a block is always demarcated by two sensors.
+This layout consists of 4 blocks and 2 turnouts. Each block requires two feedback sensors, one at each end. In JCS these are used as the **Enter** and **In** sensors. The Enter sensor (also called the arrival sensor) detects that a train is entering the block. The In sensor (also called the arrived or occupied sensor) confirms that the train has reached the far end and is fully in the block. Which physical sensor serves as Enter or In depends on the direction of travel.
+
+A block is a section of track that can hold one train without obstructing other routes. JCS automatic driving requires both sensors to be linked to the block.
 
 ## Drawing the Layout
 
-When JCS is started select the Edit Button to enable edit mode.
+When JCS is started, select the Edit button to enable edit mode, or press **Ctrl+E**.
 ![Start Edit](assets/startedit.png)
 
 JCS will show the Edit Layout Screen
@@ -78,12 +78,11 @@ As we are in the options Dialog let's also add the Locomotives. In this Example 
 
 ![Edit Locomotive](assets/locomotive-edit.png)
 
-Locomotives can only commute back and forth, hence the __Commuter__ check box is selected for both locomotives. If the __Commuter__ checkbox not selected the Locomotice can __*NOT*__ change direction in Automatic mode.
+For Autopilot to reverse a locomotive when it cannot find a usable route in its current direction, select the __Commuter__ checkbox for that locomotive and enable __Allow Direction Change__ on the block it is leaving. The Commuter setting alone does not permit a reversal. A locomotive that is not marked as a commuter is not automatically reversed by Autopilot.
 
 ### Step 4 Link sensors to their graphical representation
 
-JCS "knows" where a locomotive is by monitoring the sensors on the track. Every sensor has to be linked to the location in the schematic layout. As already mentioned a block allways needs two sensors. When a train arrives in a block (enter) the enter sensor detects this. When the train reaches the destination, a.k.a. is fully in the block, this is detected by the occupation (in) sensor.
-When a sensor is active JCS will "see" this as occupied and in automatice mode will not plot a route to this block.
+JCS tracks locomotive positions by monitoring the feedback sensors on the layout. Link both sensors for every block to their physical sensors and to the correct positions in the schematic layout. As a train enters a block, the **Enter (arrival) sensor** detects it. The **In (arrived/occupied) sensor** detects that it has reached the far end and is fully inside the block. Both sensors are required for automatic driving. An active sensor marks the block as occupied, so Autopilot will not select it as a free destination.
 To link a Sensor, right click on a sensor.
 
 ![Sensor popup](assets/sensor-popup.png)

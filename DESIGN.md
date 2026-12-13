@@ -1,183 +1,83 @@
-Modelspoor besturing met JCS (Java Central Station)
+# JCS Architecture
 
-Wat moet het kunnen?
+## Purpose and scope
 
-Het systeem/programma moet er voor zorgen dat er veilig treinen kunnen rijden op een modelspoorbaan. 
-Aannames: 
-Het digitale signaal dat op de rails staat wordt door een controller gegenereerd.
-Het systeem is op een of andere wijze verbonden met de controller.
-Terugmeldingen van events gebeurt via de controller.
-De controller is, in eerste instantie, een Marklin CS 3 maar dat kan worden uitgebreid. 
+JCS (Java Central Station) is a desktop application for monitoring and controlling a model railway. It supports manual locomotive and accessory control, layout visualization, sensor feedback, and automatic operation through Autopilot.
 
-Schermen van het systeem
+This document describes the architecture in the supplied source snapshot. It replaces the earlier requirements draft, which described the intended system rather than the implementation.
 
-De gebruiker moet in staat zijn het rijden van modeltreinen te volgen. Hiervoor zijn schermen die nodig die verschillende zaken die nodig zijn voor het programma visualiseren:
-Weergave van het sporen plan, eventueel alleen schematisch. Het spoorplan kan worden getekend en kan laten zien waar een trein zich bevind.
-Weergave van terugmeldingen, in een tabel oid, zodat door de gebruiker het mogelijk is terugmeldingen te testen.
-Weergave van accessoires, zoals wissels en seinen, end deze te bedienen.
-Besturen van een of meerdere locomotieven.
-Importeren van locomotieven vanuit de controller.
-Importeren van accessoires vanuit de controller.
-Opslag van scherminstellingen.
-Systeem configuratie scherm.
-Creëren of wijzigen van routes.
-Systeem status scherm.
-…
+## Architectural overview
 
-Automatisch rijden
+JCS is organized around a Swing user interface, a command station facade, hardware-specific controller adapters, a persistent domain model, and the Autopilot runtime.
 
-Het programma moet de gebruiker in staat stellen om met meerdere treinen tegelijkertijd op de modelbaan te rijden. Dit rijden moet op een veilige manier kunnen zodat er geen botsingen of ongelukken gebeuren. Het besturing programma moet daarom “weten” waar een trein op het sporenplan staat.
+```mermaid
+flowchart TD
+  App["JCS startup"] --> UI["Swing user interface"]
+  UI --> Facade["JCSCommandStation facade"]
+  Auto["Autopilot RailController"] --> Facade
+  Facade --> Roles["Decoder, accessory, and feedback controllers"]
+  Roles --> Adapters["Hardware-specific adapters"]
+  Adapters --> Stations["Physical or virtual command stations"]
+  Adapters --> Events["Sensor, locomotive, accessory, power, and connection events"]
+  Events --> Facade
+  Facade --> UI
+  Events --> Monitor["Autopilot SensorMonitor"]
+  Monitor --> Auto
+  UI --> Store["PersistenceService / H2 database"]
+  Auto --> Store
+```
 
-Deze “automatische treindienstleider functionaliteit” draagt er zorgt voor dat dat treinen automatisch kunnen rijden. Dit kan op 3 manieren:
-Willekeurig, treinen gaan rijden van en naar vrije sporen/blokken.
-Met een dienst regeling.
-Combinatie van bovenstaande.
+## Application and user interface
 
+`jcs.JCS` initializes the application, persistence service, command station facade, and main window. The desktop interface is built with Swing. `JCSFrame` coordinates the main screens and menus; layout panels and tiles display and edit the schematic track plan. Dialogs and settings panels manage command stations, locomotives, accessories, blocks, stations, routes, and display preferences.
 
-In automatic mode many objects are involved to get it running.
-Low level objects
-Those objects are as close to hardware as possible. There are two categories: input and output.
-A list of low level objects directly involved:
-sensors
-switches
-signals
-loco decoders
-High level objects
-The high level objects are using low level objects for getting information from the layout and controlling it.
-Main high level objects:
-locos
-blocks
-The LcDriver library
-The Loc Driver library is the conductor of the automatic mode.
-It uses a lot of objects to get its work done:
-locos
-blocks 
-routes
-schedules
-groups
-Blocks
-Blocks are only interested in sensor events which will be evaluated as set in the routes definitions. A block add it self as listener to all sensors defined for it. If a sensor event make sense and the block is reserved by a loco object it will inform that object of the event.
-Locos
-Every Loco runs in its own thread. Locos are getting informed by block events which are processed in the LcDriver library. The LcDriver will send commands back to the loco object incase the decoder must change velocity, direction or function.
-LcDriver overview
+The interface issues control requests through `JCSCommandStation` and listens for events that update the layout, sensor monitor, locomotive views, and status displays. It does not communicate directly with each hardware protocol implementation.
 
-lcdriver
-The library entry point which runs in the loco's thread context.
-events
-Events are coming indirectly from block objects from the loco object.
-enter
-The enter event is evaluated if it fits the current status of the loco involved. If all is OK the loco status is set to ENTER.
-exit
+## Command station boundary
 
+`JCSCommandStation` is the application facade between the interface, Autopilot, and command station controllers. It provides a shared API for locomotive decoder control, accessory control, and feedback. The corresponding controller interfaces are `DecoderController`, `AccessoryController`, and `FeedbackController`.
 
-Begrippen
+`ControllerFactory` creates controller implementations from the saved command station configuration. A command station adapter can implement one or more controller roles. For example, DCC-EX controls locomotives and accessories, while HSI-S88 supplies feedback sensors as a separate interface. Capability flags in the configuration describe which functions an adapter provides.
 
-Je kan op verschillende manieren een sporenplan indelen. Verschillende besturing programma Hebb allemaal hun eigen filosofie. JCS is daar niet anders in, dus dienen er eerst een aantal definities te worden vastgesteld.
+The supplied default database configuration includes:
 
-Trein
-Combinatie van een locomotief met of zonder wagons. Een trein kan zich over de baan verplaatsen. Een trein heeft een lengte.
-Baanvak of Blok
-Een stuk van het sporenplan waarin zich precies 1 trein kan bevinden (of geen). Als er een trein in het baanvak is dan is het baanvak bezet. Een baanvak heeft een lengte die langer is dan de trein lengte. Een baanvak wordt begrenst door een wissel of door een sein. Een baanvak heeft minimaal 1 detectie punt, zodat het programma “weet” wat de status van het baanvak is. Een baanvak kan een verplichte rijrichting hebben.
-Een baanvak wordt ook wel blok genoemd.
+- Märklin Central Station 2/3 over the network.
+- ESU ECoS over the network.
+- Uhlenbrock Intellibox 2 using LocoNet over a serial connection.
+- DCC-EX using a network or serial connection.
+- HSI-S88 over a serial connection for feedback.
+- A Virtual Command Station for software-based operation without physical railway hardware.
 
-Baanvak statussen:
-Vrij, er kan een trein in rijden, alle melder geven “vrij” aan.
-Bezet, er is een trein aanwezig in het baanvak. De bezet melder geeft “bezet” aan. Er staat al een trein in het baanvak of de trein die aan het binnenrijden is moet stoppen.
-Inrijdend, een trein is het baanvak in gereden. De inrij melder geeft “bezet” aan.
-Uitrijdend, een trein rijdt het baanvak uit. De uitrij melder geeft “bezet” aan
-Remmen, de trein die het baanvak aan het binnenrijden is moet afremmen. De remmelder geeft “bezet” aan.
-Gereserveerd, er is een trein onderweg naar het baanvak. 
-Buiten gebruik, er kunnen geen treinen gebruik maken van het baanvak.
+Adapters translate between JCS commands/events and each station's protocol. `JCSCommandStation` dispatches incoming events to registered listeners and the parts of the application that need them. Connection lifecycle management is shared by the Märklin, ECoS, and Intellibox implementations.
 
-Baanvak detectie:
-1 detectie punt of terugmelder: bezet of vrij
-2 detectie punten of terugmelders: binnenkomend en bezet
-3 detectie punten of terugmelders: binnenkomend, bezet en uitrijden
-4 detectie punten of terugmelders: binnenkomend, remmen, bezet en uitrijden.
-Rijweg 
-Een rijweg is de verbinding tussen twee aanliggende baanvakken. Tussen de baanvakken kan een wissel of een sein zitten. In het geval van een wissel heeft de wissel een richting, rechtdoor of afbuigend.
-Locatie
-Een locatie is een verzameling aan baanvakken is een bepaalde locatie uitbeelden, bijvoorbeeld een station. Een station kan bestaan uit meerdere sporen of te wel baanvakken.
-Route
-Een route is een verzameling van rijwegen tussen 2 locaties.
+## Domain model and persistence
 
-Automatisch rijden
+The persistent model represents physical and logical railway objects. Locomotives, accessories, sensors, blocks, routes, tiles, command stations, and stations are represented by entity classes in `jcs.entities`. A station groups blocks and stores departure policy such as a minimum locomotive count and FIFO ordering. Routes connect blocks through driveways and can include accessory commands.
 
-Hoe pak je dat aan?
-Als eerste moet er een mogelijkheid zijn om een trein aan een baanvak toe bewijzen. M.a.w. de trein staat in het baanvak. Hierbij komt gelijk de vraag, wat is de richting van de trein?
-Een baanvak/blok heeft 2 kanten dus die moeten we duidelijk maken door een indicatie bv met een + (plus) en - (min). De trein kan dus van - naar + rijden of tegengesteld van + naar -.
+`PersistenceFactory` provides the application with a `PersistenceService`. The supplied implementation is `H2PersistenceService`, backed by an H2 database. The database stores layout data, hardware configuration, and operating settings so they can be restored when JCS starts again. Database creation, schema updates, and backup/restore utilities live in `jcs.persistence` and `jcs.persistence.util`.
 
-Qua display zou het aardig zijn om een afbeelding van de trein te tonen en de richting van de trein tot uitdrukking te laten komen. Ieder geval zou het baanvak symbool in het scherm de trein naam en richting moeten tonen, plus de + of - van het baanvak.
+## Autopilot runtime
 
-In het geval van “willekeurig” rijden:
-Als de trein in een baanvak staat dan moet er worden gezocht naar een rijweg naar het volgende baanvak. Bij deze zoektocht dient dus rekening te worden gehouden met de richting die de trein opgaat.
+`RailController` manages automatic mode and creates a `Dispatcher` for each locomotive placed on the layout. Each dispatcher owns the runtime state for one locomotive and advances it through a state machine. States cover preparing and reserving a route, departing, running, approaching, braking, arriving, waiting, and passing through a block.
 
-Eerste taak is dus het zoeken naar een rijweg in de richting die de trein opgaat. Als die rijweg wordt gevonden dan moet er gecontroleerd worden of de rijweg vrij is. Zo ja dan wordt de rijweg gereserveerd. Een gereserveerde rijweg kan door andere treinen niet meer worden gebruikt.
+`RouteManager` finds candidate routes and checks whether destinations and routes are usable. The checks include occupancy, train and block lengths when configured, commuter permissions, and route reservations. It also coordinates turnout commands and estimated switch times.
 
-Nu kan de trein worden gestart. De trein bevindt zich in de rijdende conditie.
+`SensorMonitor` receives sensor events and routes relevant events to dispatchers. The state machine uses the Enter sensor to detect a train entering its destination block and the In sensor to confirm that the train is fully inside. JCS requires two feedback sensors per block, one at each end; their Enter/In roles depend on the direction of travel. Sensor monitoring also detects ghost conditions and participates in recovery after command station connectivity is restored.
 
-Rijweg of blok statussen:
-Vrij, bezet, gereserveerd en buiten gebruik.
-De bezet status heeft sub statussen: bezet (stilstand). bezet inrijden, bezet uitrijden.
- 
-Een trein die automatisch rijdt kan net zolang rijden totdat er een inrij melding van het baanbak van de bestemming. Dan dient de trein vaart te minderen, totdat de bezet melding komt van bezetmelder van het baanvak van de bestemming. Als die melding komt dient de trein onmiddellijk te stoppen. De trein is aangekomen op z’n bestemming.
+## Event and control flow
 
-Bij het inrijden van de trein in het baanvak van de bestemming moeten een aantal acties worden gestart:
+Control requests flow from the interface or Autopilot through `JCSCommandStation` to the appropriate controller and hardware adapter. Events travel back through listeners and queues so the interface and Autopilot can react to sensor changes, locomotive state, accessory state, power, and connection changes.
 
-Moet de trien wachten op de bestemming?
-(Bij de instelling van het baanvak is dus een keuze mogelijkheid, wachten niet wachten en hoelang wachten)
+This boundary keeps railway behavior and user interface code independent of protocol details. New command station support is added by implementing the relevant controller interfaces and registering the adapter in the command station configuration.
 
-Als de trein niet hoeft te wachten wat is dan de volgende bestemming?
+## Main implementation areas
 
-Data punten
-
-Blok
-Richting; omdat je 2 kanten een blok in of uit kan.
-Locomotief; omdat een locomotief in een blok staat over gaat.
-Richting van de locomotief, kan ook bij de locomotief worden opgeslagen; om te weten waar de lok heen gaat
-Status; vrij, en mag een trien komen, bezet er staat een trein in het blok, gereserveerd, er komt een trein aan, buitengebruik, blok kan niet worden gebruikt
-Inrij melder
-Bezet melder
-
-Rijwegen aan + kant hoort dit niet bij de rijwegen?
-Rijwegen aan - kant, 
-Seinen +
-Seinen -
-Lengte, om….
-
-Locomotief
-Address (van controller)
-Snelheid (van controller) ook zetbaar
-Richting (van controller) ook zetbaar
-Functies (van controller)
-Naam (van controller)
-Afbeelding (van controller)
-Lengte
-Pendelen
-
-
-Rijweg
-Van blok +/-
-Naar blok +/-
-
-Rijweg objecten
-Wissel stand (G of R)
-
-
-Sensoren
-Adres
-Status
-
-Persistentie laag
-
-Database of persistent implementatie
-Zelf doen met jdbc veel “boilerplate” werk plus testen.
-Kleine wijzigingen kosten relatief veel tijd. 
-
-Even “tiny” ORM gebruiken dit onderzoeken
-
-
-
-
-
+| Package | Responsibility |
+|---|---|
+| `jcs.ui` | Swing windows, layout display, controls, and settings |
+| `jcs.commandStation` | Application facade and controller interfaces |
+| `jcs.commandStation.automation` | Autopilot, dispatchers, route selection, and sensor monitoring |
+| `jcs.commandStation.marklin`, `esu`, `loconet`, `dccex`, `hsis88`, `virtual` | Hardware and protocol adapters |
+| `jcs.entities` | Persistent railway and configuration model |
+| `jcs.persistence` | Persistence service and H2 implementation |
 

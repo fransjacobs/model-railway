@@ -94,7 +94,7 @@ Digitrax Inc., Norcross GA 30071
 October 16, 1997
 ©Copyrighted material, all rights reserved.
 
-Specification: [https://www.digitrax.com/support/loconet/loconetpersonaledition.pdf](loconetpersonaledition.pdf) 
+Specification: [LocoNet Personal Use Edition 1.0 (Digitrax PDF)](https://www.digitrax.com/support/loconet/loconetpersonaledition.pdf)
 
 ### Table of Contents
 

@@ -9,15 +9,13 @@ Voor deze handleiding wordt de volgende modelbaan gebruikt.
 
 ![Test Layout](assets/testlayout.png)
 
-Deze baan bestaat uit 4 blokken en 2 wissels.
-Elk blok heeft 2 sensoren, in totaal worden er 8 sensoren gebruikt.
-Wat is een blok?
-Een blok is een deel van het spoor waar één trein kan staan zonder andere routes te hinderen.
-In JCS wordt een blok altijd gemarkeerd door twee sensoren.
+Deze baan bestaat uit 4 blokken en 2 wissels. Elk blok vereist twee terugmeldsensoren, één aan elk uiteinde. JCS gebruikt deze als de **Enter-sensor** en **In-sensor**. De Enter-sensor (ook wel aankomstsensor genoemd) detecteert dat een trein het blok binnenrijdt. De In-sensor (ook wel aangekomen- of bezetsensor genoemd) bevestigt dat de trein het andere uiteinde heeft bereikt en volledig in het blok staat. Welke fysieke sensor als Enter of In dient, hangt af van de rijrichting.
+
+Een blok is een deel van het spoor waar één trein kan staan zonder andere routes te hinderen. Voor automatisch rijden moeten beide sensoren aan het blok zijn gekoppeld.
 
 ## Het tekenen van de baan
 
-Wanneer JCS is gestart, selecteer je de Bewerken-knop om de bewerkingsmodus te activeren.
+Wanneer JCS is gestart, selecteer je de Bewerken-knop om de bewerkingsmodus te activeren, of druk je op **Ctrl+E**.
 ![Start Edit](assets/startedit.png) Via toesenbord door Ctrl + E.
 
 JCS toont het scherm voor het bewerken van de baan.
@@ -93,17 +91,11 @@ Voor beide locomotieven is een pictogram al geplaatst in een submap .../jcs/imag
 
 ![Edit Locomotive](assets/locomotive-edit.png)
 
-Locomotieven kunnen alleen heen en weer pendelen, daarom is het selectievakje __Pendelen__ geselecteerd voor beide locomotieven.
-Als het __Pendelen__ selectievakje niet is geselecteerd, kan de locomotief __*NIET*__ van richting veranderen in de automatische modus.
+Als Autopilot een locomotief moet kunnen omkeren wanneer er geen bruikbare route in de huidige rijrichting is, selecteer je het vakje __Commuter__ (pendelen) voor die locomotief en schakel je __Allow Direction Change__ (richting wijzigen toestaan) in op het blok waaruit de locomotief vertrekt. Alleen de instelling Commuter is niet voldoende om omkeren toe te staan. Autopilot keert een locomotief die niet als commuter is ingesteld niet automatisch om.
 
 ### Step 4 Sensoren koppelen aan hun grafische weergave
 
-JCS "weet" waar een locomotief zich bevindt door de sensoren op de baan te monitoren.
-Elke sensor moet worden gekoppeld aan de locatie in de schematische baan.
-Zoals eerder vermeld, heeft elk blok altijd twee sensoren.
-Wanneer een trein een blok binnenkomt (enter), detecteert de binnenkomstsensor dit.
-Wanneer de trein de bestemming bereikt, oftewel volledig in het blok staat, wordt dit gedetecteerd door de bezettingssensor (in).
-Wanneer een sensor actief is, ziet JCS dit als bezet en zal in de automatische modus geen route naar dit blok worden uitgestippeld.
+JCS volgt de positie van locomotieven door de terugmeldsensoren op de baan te monitoren. Koppel voor elk blok beide sensoren aan de fysieke sensoren en aan de juiste posities in de schematische baan. Wanneer een trein een blok binnenrijdt, detecteert de **Enter-sensor (aankomst)** dit. De **In-sensor (aangekomen/bezet)** detecteert dat de trein het andere uiteinde heeft bereikt en volledig in het blok staat. Beide sensoren zijn vereist voor automatisch rijden. Een actieve sensor markeert het blok als bezet; Autopilot kiest het dan niet als vrije bestemming.
 Om een sensor te koppelen, klik je met de rechtermuisknop op een sensor.
 
 ![Sensor popup](assets/sensor-popup.png)
