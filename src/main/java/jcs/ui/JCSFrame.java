@@ -781,7 +781,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     leftPanel.setPreferredSize(new Dimension(225, 772));
     leftPanel.setLayout(new BorderLayout(1, 1));
 
-    locoSplitPane.setDividerLocation(450);
+    locoSplitPane.setDividerLocation(500);
     locoSplitPane.setOrientation(JSplitPane.VERTICAL_SPLIT);
     locoSplitPane.setToolTipText("");
     locoSplitPane.setName("locoSplitPane"); // NOI18N
@@ -1313,6 +1313,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     String path = System.getProperty("user.home") + File.separator + "jcs" + File.separator + Backup.DEFAULT_BACKUP_FILENAME;
 
     backupRestoreFileDialog.setSelectedFile(new File(path));
+    backupRestoreFileDialog.setDialogTitle("Backup JCS Database");
     int accept = backupRestoreFileDialog.showSaveDialog(this);
 
     if (accept == JFileChooser.APPROVE_OPTION) {
@@ -1339,6 +1340,7 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     String path = System.getProperty("user.home") + File.separator + "jcs" + File.separator + Backup.DEFAULT_BACKUP_FILENAME;
 
     backupRestoreFileDialog.setSelectedFile(new File(path));
+    backupRestoreFileDialog.setDialogTitle("Restore JCS Database");
     int accept = backupRestoreFileDialog.showOpenDialog(this);
 
     if (accept == JFileChooser.APPROVE_OPTION) {
