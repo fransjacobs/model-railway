@@ -16,11 +16,10 @@
 package jcs.persistence.util;
 
 import com.dieselpoint.norm.Database;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -142,15 +141,12 @@ public class H2DatabaseUtil {
   }
 
   protected static String readFromJARFile(String filename) throws IOException {
-    StringBuilder sb;
-    try (BufferedReader br = new BufferedReader(new InputStreamReader(H2DatabaseUtil.class.getClassLoader().getResourceAsStream(filename)))) {
-      sb = new StringBuilder();
-      String line;
-      while ((line = br.readLine()) != null) {
-        sb.append(line);
+    try (var stream = H2DatabaseUtil.class.getClassLoader().getResourceAsStream(filename)) {
+      if (stream == null) {
+        throw new IOException("SQL resource not found: " + filename);
       }
+      return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
     }
-    return sb.toString();
   }
 
   protected static void createDatabase(Connection connection) {

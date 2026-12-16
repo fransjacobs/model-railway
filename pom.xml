@@ -259,8 +259,8 @@
                             <option>-Dtinylog.writer.level=trace</option>
                             <option>-Xms256m</option>
                             <option>-Xmx1024m</option>
-                            <!--<option>- -enable-native-access=ALL-UNNAMED</option-->
-                            <option>--enable-native-access=com.fazecast.jSerialComm</option>
+                            <option>--enable-native-access=ALL-UNNAMED</option>
+                            <!--option>- -enable-native-access=com.fazecast.jSerialComm</option-->
                         </javaOptions>
                         <macPackageIdentifier>jcs</macPackageIdentifier>
                         <winConsole>false</winConsole>
@@ -273,10 +273,13 @@
                     <version>3.6.2</version>
                     <configuration>
                         <transformers>
+                            <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                 <mainClass>${app.main.class}</mainClass>
+                                <manifestEntries>
+                                    <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                                </manifestEntries>
                             </transformer>
-                            <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                         </transformers>
                         <filters>
                             <filter>
@@ -292,6 +295,12 @@
                                     <exclude>META-INF/MANIFEST.MF</exclude>
                                     <!-- Fix path format for multi-release module descriptors -->
                                     <exclude>META-INF/versions/**/module-info.class</exclude>
+                                    <exclude>META-INF/services/org.slf4j.spi.SLF4JServiceProvider</exclude>
+                                </excludes>
+                            </filter>
+                            <filter>
+                                <artifact>ch.qos.logback:logback-classic</artifact>
+                                <excludes>
                                     <exclude>META-INF/services/org.slf4j.spi.SLF4JServiceProvider</exclude>
                                 </excludes>
                             </filter>

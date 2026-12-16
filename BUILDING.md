@@ -80,7 +80,8 @@ Go to the directory containing the source code. This directory must contain
 `pom.xml`.
 
 ```text
-mvn clean package jpackage:jpackage
+mvn clean verify -Ppackage-app
+
 ```
 
 After a while, you should see:
