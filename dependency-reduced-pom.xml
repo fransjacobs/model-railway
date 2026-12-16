@@ -82,7 +82,7 @@
               <option>-Dtinylog.writer.level=trace</option>
               <option>-Xms256m</option>
               <option>-Xmx1024m</option>
-              <option>--enable-native-access=com.fazecast.jSerialComm</option>
+              <option>--enable-native-access=ALL-UNNAMED</option>
             </javaOptions>
             <macPackageIdentifier>jcs</macPackageIdentifier>
             <winConsole>false</winConsole>
@@ -94,10 +94,13 @@
           <version>3.6.2</version>
           <configuration>
             <transformers>
+              <transformer />
               <transformer>
                 <mainClass>${app.main.class}</mainClass>
+                <manifestEntries>
+                  <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                </manifestEntries>
               </transformer>
-              <transformer />
             </transformers>
             <filters>
               <filter>
@@ -115,6 +118,12 @@
                   <exclude>META-INF/services/org.slf4j.spi.SLF4JServiceProvider</exclude>
                 </excludes>
               </filter>
+              <filter>
+                <artifact>ch.qos.logback:logback-classic</artifact>
+                <excludes>
+                  <exclude>META-INF/services/org.slf4j.spi.SLF4JServiceProvider</exclude>
+                </excludes>
+              </filter>
             </filters>
           </configuration>
         </plugin>
@@ -125,12 +134,12 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>templating-maven-plugin</artifactId>
-          <version>3.1.1</version>
+          <version>3.2.0</version>
         </plugin>
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>exec-maven-plugin</artifactId>
-          <version>3.6.4</version>
+          <version>3.7.0</version>
           <configuration>
             <mainClass>${app.main.class}</mainClass>
           </configuration>
@@ -147,7 +156,7 @@
         <plugin>
           <groupId>com.github.spotbugs</groupId>
           <artifactId>spotbugs-maven-plugin</artifactId>
-          <version>4.10.4.1</version>
+          <version>4.10.5.0</version>
           <dependencies>
             <dependency>
               <groupId>com.github.spotbugs</groupId>
@@ -159,6 +168,13 @@
         <plugin>
           <artifactId>maven-dependency-plugin</artifactId>
           <version>3.11.0</version>
+          <executions>
+            <execution>
+              <goals>
+                <goal>properties</goal>
+              </goals>
+            </execution>
+          </executions>
         </plugin>
         <plugin>
           <artifactId>maven-resources-plugin</artifactId>
@@ -176,9 +192,10 @@
         </plugin>
         <plugin>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>3.6.0</version>
+          <version>3.6.1</version>
           <configuration>
             <argLine>-Dfile.encoding=UTF-8</argLine>
+            <argLine>"-javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar"</argLine>
             <forkCount>1</forkCount>
             <reuseForks>true</reuseForks>
           </configuration>
@@ -203,7 +220,7 @@
         </plugin>
         <plugin>
           <artifactId>maven-enforcer-plugin</artifactId>
-          <version>3.6.3</version>
+          <version>3.7.0</version>
           <configuration>
             <rules>
               <requireMavenVersion>
@@ -215,7 +232,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>license-maven-plugin</artifactId>
-          <version>2.7.1</version>
+          <version>2.10.0</version>
           <configuration>
             <licensesOutputDirectory>${project.build.directory}/generated-resources/licenses</licensesOutputDirectory>
             <useRepositoryContent>true</useRepositoryContent>
@@ -650,7 +667,7 @@
     <dependency>
       <groupId>org.mockito</groupId>
       <artifactId>mockito-core</artifactId>
-      <version>5.23.0</version>
+      <version>5.24.0</version>
       <scope>test</scope>
       <exclusions>
         <exclusion>
@@ -675,6 +692,7 @@
     <maven.build.timestamp.format>yyyy-MM-dd HH:mm:ss z</maven.build.timestamp.format>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <packaging>jar</packaging>
+    <mockito.version>5.24.0</mockito.version>
     <app.main.class>jcs.JCS</app.main.class>
     <app.distribution.directory>${project.build.directory}/distributions/app</app.distribution.directory>
   </properties>

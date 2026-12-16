@@ -149,7 +149,7 @@ OS name: "mac os x", version: "26.7.1", arch: "x86_64", family: "mac"
 Als de paden van de JDK en Maven kloppen run:
 
 ```text
-mvn package jpackage:jpackage
+mvn clean verify -Ppackage-app
 ```
  
 Na enige tijd:
