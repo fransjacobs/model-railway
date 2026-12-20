@@ -57,13 +57,9 @@ class EcosTCPConnection implements EcosConnection {
 
   // Carries completed EVENT messages to the application event consumer.
   private final BlockingQueue<EcosMessage> eventQueue;
-
   private volatile ClientMessageReceiver messageReceiver;
-  private static final boolean DEBUG = Boolean.getBoolean("message.debug");
   private static final long TIMEOUT_MS = Long.getLong("ecos.reply.timeout.ms", 1500L);
-
   private static final long HEARTBEAT_INTERVAL_MS = Long.getLong("ecos.heartbeat.interval.ms", 5000L);
-
   private static final int MAX_MISSED_HEARTBEATS = Integer.getInteger("ecos.heartbeat.max.missed", 2);
 
   private volatile ScheduledFuture<?> heartbeatTask;
@@ -196,10 +192,7 @@ class EcosTCPConnection implements EcosConnection {
     try {
       replyQueue.clear();
       writeCommand(writer, message);
-
-      if (DEBUG) {
-        Logger.trace("TX: {}", message);
-      }
+      Logger.trace("TX: {}", message);
 
       long start = System.currentTimeMillis();
 
@@ -227,11 +220,8 @@ class EcosTCPConnection implements EcosConnection {
         Logger.warn("No matching reply received for [{}] within {} ms", message.getMessage().trim(), TIMEOUT_MS);
       } else {
         message.addResponse(reply);
-        if (DEBUG) {
-          Logger.trace("RX: {}", reply);
-          Logger.trace("Reply in {} ms, complete={}",
-                  System.currentTimeMillis() - start, message.isResponseComplete());
-        }
+        Logger.trace("RX: {}", reply);
+        Logger.trace("Reply in {} ms, complete={}", (System.currentTimeMillis() - start), message.isResponseComplete());
       }
     } catch (IOException ex) {
       Logger.error("I/O error sending message: {}", ex.getMessage());
@@ -261,8 +251,7 @@ class EcosTCPConnection implements EcosConnection {
     if (end < 0) {
       return false;
     }
-    String echoed = reply.substring(EcosMessage.REPLY.length(), end)
-            .replaceAll("\\s+", "");
+    String echoed = reply.substring(EcosMessage.REPLY.length(), end).replaceAll("\\s+", "");
     return echoed.equals(command.strip().replaceAll("\\s+", ""));
   }
 
@@ -352,7 +341,7 @@ class EcosTCPConnection implements EcosConnection {
    */
   private class ClientMessageReceiver extends Thread {
 
-    private volatile boolean running = false;
+    private volatile boolean running = true;
 
     private BufferedReader reader;
     private EcosMessageListener messageListener;
@@ -405,7 +394,6 @@ class EcosTCPConnection implements EcosConnection {
 
     @Override
     public void run() {
-      running = true;
       Logger.trace("Started listening on port " + clientSocket.getLocalPort() + " ...");
 
       while (running) {
@@ -421,9 +409,7 @@ class EcosTCPConnection implements EcosConnection {
             break;
           }
 
-          if (DEBUG) {
-            Logger.trace("RX->" + rx);
-          }
+          Logger.trace("RX->{}", rx);
 
           if (rx.startsWith(EcosMessage.REPLY)) {
             // --- Synchronous reply to a command sent by this client ---
@@ -439,11 +425,7 @@ class EcosTCPConnection implements EcosConnection {
             String assembled = assembleMessage(rx);
             if (assembled != null) {
               EcosMessage emsg = new EcosMessage(assembled);
-              if (DEBUG) {
-                Logger.trace("EVENT complete=" + emsg.isResponseComplete()
-                        + (emsg.getMessage() != null ? " -> " + emsg.getMessage() : "")
-                        + " -> " + emsg.getResponse());
-              }
+              Logger.trace("EVENT complete {}, {} -> {}", emsg.isResponseComplete(), (emsg.getMessage() != null ? " -> " + emsg.getMessage() : ""), emsg.getResponse());
 
               boolean queued = eventQueue.offer(emsg, TIMEOUT_MS, TimeUnit.MILLISECONDS);
               if (!queued) {
@@ -462,8 +444,8 @@ class EcosTCPConnection implements EcosConnection {
           }
         } catch (IOException ex) {
           if (running) {
-//            Logger.error("I/O error in receiver: " + ex.getMessage());
-//            Logger.trace(ex);
+            Logger.error("I/O error in receiver: " + ex.getMessage());
+            Logger.trace(ex);
             Logger.warn("Stream closed unexpectedly — disconnecting.");
             markDisconnected("Stream closed unexpectedly");
           }
@@ -507,9 +489,7 @@ class EcosTCPConnection implements EcosConnection {
           return null;
         }
 
-        if (DEBUG) {
-          Logger.trace("RX: " + rx);
-        }
+        Logger.trace("RX: {}", rx);
 
         sb.append(rx).append("\n");
         complete = EcosMessage.isComplete(sb.toString());

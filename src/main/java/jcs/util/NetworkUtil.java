@@ -26,6 +26,9 @@ import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import org.tinylog.Logger;
 
 /**
@@ -33,6 +36,31 @@ import org.tinylog.Logger;
  * @author Frans Jacobs
  */
 public class NetworkUtil {
+
+  /**
+   * Returns local IPv4 addresses that can be used for multicast discovery.
+   */
+  public static List<Inet4Address> getIPv4DiscoveryAddresses() throws SocketException {
+    Set<Inet4Address> addresses = new LinkedHashSet<>();
+    for (NetworkInterface networkInterface : NetworkInterface.networkInterfaces().toList()) {
+      try {
+        if (!networkInterface.isUp() || networkInterface.isLoopback() || !networkInterface.supportsMulticast()) {
+          continue;
+        }
+      } catch (SocketException ex) {
+        Logger.trace("Cannot inspect interface {}: {}", networkInterface.getName(), ex.getMessage());
+        continue;
+      }
+
+      for (InetAddress address : networkInterface.inetAddresses().toList()) {
+        if (address instanceof Inet4Address ipv4 && !ipv4.isAnyLocalAddress() && !ipv4.isLoopbackAddress()) {
+          addresses.add(ipv4);
+        }
+      }
+    }
+    Logger.trace(addresses);
+    return List.copyOf(addresses);
+  }
 
   public static InetAddress getIPv4HostAddress() {
     InetAddress wlan = null;
@@ -45,7 +73,7 @@ public class NetworkUtil {
         //Get all networks
         Enumeration<InetAddress> inetAddresses = netint.getInetAddresses();
         for (InetAddress ia : Collections.list(inetAddresses)) {
-          //Logger.trace("Evaluate "+netint.getName()+" Displayname: "+netint.getDisplayName());
+          Logger.trace("Evaluate " + netint.getName() + " Displayname: " + netint.getDisplayName());
           if (ia instanceof Inet4Address) {
             //Got an ip4 address, which kind?
             if (netint.getDisplayName().contains("wlan") || netint.getName().contains("wlan")) {
@@ -88,4 +116,5 @@ public class NetworkUtil {
     }
     return null;
   }
+
 }
