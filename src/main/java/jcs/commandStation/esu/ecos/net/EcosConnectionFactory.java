@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -37,13 +38,13 @@ import org.tinylog.Logger;
  * The TCP transport owns its receiver and heartbeat threads; those are not connection-acquisition or retry threads.
  */
 public final class EcosConnectionFactory {
-
+  
   private static final String ESU_MRTP_SERVICE = "_esu-mrtp._tcp";
   private static final boolean FORCE_VIRTUAL = Boolean.getBoolean("connection.always.virtual");
-
+  
   private static final EcosConnectionFactory INSTANCE = new EcosConnectionFactory();
   private static volatile InetAddress controllerHost;
-
+  
   private final AtomicLong generation = new AtomicLong();
   private volatile EcosConnection controllerConnection;
   // Retain a failed session until lifecycle cleanup can close its executors.
@@ -52,54 +53,54 @@ public final class EcosConnectionFactory {
   private volatile Consumer<EcosConnection> connectionLostListener;
   private volatile String ipAddress;
   private volatile boolean virtual;
-
+  
   private EcosConnectionFactory() {
   }
-
+  
   public static EcosConnectionFactory getInstance() {
     return INSTANCE;
   }
-
+  
   public static boolean isForceVirtual() {
     return FORCE_VIRTUAL;
   }
-
+  
   public static InetAddress getControllerHost() {
     return controllerHost;
   }
-
+  
   public static void setControllerHost(InetAddress host) {
     controllerHost = host;
   }
-
+  
   public boolean isVirtual() {
     return FORCE_VIRTUAL || virtual;
   }
-
+  
   public void setVirtual(boolean value) {
     virtual = value;
   }
-
+  
   public void setIpAddress(String value) {
     ipAddress = value;
   }
-
+  
   public String getIpAddress() {
     return ipAddress;
   }
-
+  
   public String getControllerIp() {
     return ipAddress;
   }
-
+  
   public EcosConnection getConnection() {
     return controllerConnection;
   }
-
+  
   public EcosHTTPConnection getHttpConnection() {
     return httpConnection;
   }
-
+  
   public boolean isConnected() {
     EcosConnection current = controllerConnection;
     return current != null && current.isConnected();
@@ -128,7 +129,7 @@ public final class EcosConnectionFactory {
     // Invalidate stale sessions before creating a new one.
     disconnectAll();
     long token = generation.get();
-
+    
     InetAddress address;
     if (useVirtual) {
       // Virtual mode must work even on hosts without a resolvable hostname.
@@ -139,20 +140,20 @@ public final class EcosConnectionFactory {
         address = discoverEcos();
       }
     }
-
+    
     if (address == null || Thread.currentThread().isInterrupted()) {
       return null;
     }
-
+    
     EcosConnection candidate = null;
     try {
       candidate = useVirtual ? new EcosVirtualConnection(address)
               : new EcosTCPConnection(address, this::onConnectionLost);
-
+      
       if (!candidate.isConnected() || Thread.currentThread().isInterrupted()) {
         return closeCandidate(candidate);
       }
-
+      
       synchronized (this) {
         if (token == generation.get()) {
           controllerConnection = candidate;
@@ -170,7 +171,7 @@ public final class EcosConnectionFactory {
       return closeCandidate(candidate);
     }
   }
-
+  
   private static EcosConnection closeCandidate(EcosConnection candidate) {
     if (candidate != null) {
       try {
@@ -203,11 +204,11 @@ public final class EcosConnectionFactory {
       closeCandidate(retired);
     }
   }
-
+  
   public static void disconnect() {
     INSTANCE.disconnectAll();
   }
-
+  
   private void onConnectionLost(EcosConnection lost) {
     Consumer<EcosConnection> callback;
     synchronized (this) {
@@ -230,7 +231,7 @@ public final class EcosConnectionFactory {
       }
     }
   }
-
+  
   private static InetAddress resolveAddress(String host) {
     if (host == null || host.isBlank()) {
       return null;
@@ -249,17 +250,32 @@ public final class EcosConnectionFactory {
   public static InetAddress discoverEcos() {
     try {
       Service service = Service.fromName(ESU_MRTP_SERVICE);
-      Query query = Query.createFor(service, Domain.LOCAL);
-      Set<Instance> instances = query.runOnceOn(NetworkUtil.getIPv4HostAddress());
-      for (Instance instance : instances) {
-        for (InetAddress address : instance.getAddresses()) {
-          if (address instanceof Inet4Address) {
-            return address;
+      List<Inet4Address> localAddresses = NetworkUtil.getIPv4DiscoveryAddresses();
+      Logger.info("ECoS mDNS discovery will try {} local IPv4 addresses", localAddresses.size());
+      for (Inet4Address localAddress : localAddresses) {
+        if (Thread.currentThread().isInterrupted()) {
+          return null;
+        }
+        try {
+          Query query = Query.createFor(service, Domain.LOCAL);
+          Set<Instance> instances = query.runOnceOn(localAddress);
+          Logger.info("ECoS mDNS discovery on {} returned {} service instances",
+                  localAddress.getHostAddress(), instances.size());
+          for (Instance instance : instances) {
+            for (InetAddress address : instance.getAddresses()) {
+              if (address instanceof Inet4Address) {
+                return address;
+              }
+            }
           }
+        } catch (IOException ex) {
+          Logger.warn("ECoS mDNS discovery on {} failed: {}", localAddress.getHostAddress(), ex.getMessage());
+          Logger.trace(ex);
         }
       }
     } catch (IOException ex) {
       Logger.warn("ECoS mDNS discovery failed: {}", ex.getMessage());
+      Logger.trace(ex);
     }
     return null;
   }
