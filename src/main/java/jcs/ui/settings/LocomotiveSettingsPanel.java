@@ -1244,6 +1244,8 @@ public class LocomotiveSettingsPanel extends JPanel implements PropertyChangeLis
             loco.setSpeedTwo(dbLoco.getSpeedTwo());
             loco.setSpeedThree(dbLoco.getSpeedThree());
             loco.setSpeedFour(dbLoco.getSpeedFour());
+            
+            loco.setTrainLength(dbLoco.getTrainLength());
 
           } else {
             Logger.trace("Skip Loco id: " + loco.getId() + ", " + loco.getName() + " Addres: " + loco.getAddress() + " Decoder: " + loco.getDecoderTypeString() + " Exists");
