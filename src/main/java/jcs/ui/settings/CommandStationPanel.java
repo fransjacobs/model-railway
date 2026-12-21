@@ -717,7 +717,7 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     mainLbl.setPreferredSize(new Dimension(40, 17));
     feedbackModulesPanel.add(mainLbl);
 
-    mainSpinner.setModel(new SpinnerNumberModel(0, null, 31, 1));
+    mainSpinner.setModel(new SpinnerNumberModel(0, 0, 31, 1));
     mainSpinner.setName("mainSpinner"); // NOI18N
     feedbackModulesPanel.add(mainSpinner);
 
@@ -727,7 +727,7 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     bus1Lbl.setPreferredSize(new Dimension(40, 17));
     feedbackModulesPanel.add(bus1Lbl);
 
-    bus1Spinner.setModel(new SpinnerNumberModel(0, null, 31, 1));
+    bus1Spinner.setModel(new SpinnerNumberModel(0, 0, 31, 1));
     bus1Spinner.setName("bus1Spinner"); // NOI18N
     feedbackModulesPanel.add(bus1Spinner);
 
@@ -737,7 +737,7 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     bus2Lbl.setPreferredSize(new Dimension(40, 17));
     feedbackModulesPanel.add(bus2Lbl);
 
-    bus2Spinner.setModel(new SpinnerNumberModel(0, null, 31, 1));
+    bus2Spinner.setModel(new SpinnerNumberModel(0, 0, 31, 1));
     bus2Spinner.setName("bus2Spinner"); // NOI18N
     feedbackModulesPanel.add(bus2Spinner);
 
@@ -747,7 +747,7 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     bus3Lbl.setPreferredSize(new Dimension(40, 17));
     feedbackModulesPanel.add(bus3Lbl);
 
-    bus3Spinner.setModel(new SpinnerNumberModel(0, null, 31, 1));
+    bus3Spinner.setModel(new SpinnerNumberModel(0, 0, 31, 1));
     bus3Spinner.setName("bus3Spinner"); // NOI18N
     feedbackModulesPanel.add(bus3Spinner);
 
@@ -882,10 +882,12 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
       feedbackCB.setEnabled(editable && externalFeedback);
       secondfbpLbl.setVisible(externalFeedback && selectedFeedbackProvider != null
               && selectedFeedbackProvider.getId() != null);
+      
       fbpSerialCB.setVisible(externalFeedback);
       fbpSerialLbl.setVisible(externalFeedback);
       fbpSerialCB.setSelectedItem(selectedFeedbackProvider == null ? null
               : selectedFeedbackProvider.getSerialPort());
+      
       fbpSerialCB.setEnabled(editable && externalFeedback && selectedFeedbackProvider != null);
 
       if (borrowedActive) {
@@ -935,27 +937,31 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
       }
 
       // Feedback sync is allowed for the ACTIVE station even with power ON.
-      boolean canSync = connected && controller instanceof FeedbackController && !automationBusy();
+      boolean canSync = controller instanceof FeedbackController && !automationBusy();
       updateBtn.setVisible(canSync);
       updateBtn.setEnabled(canSync && !workflowBusy);
       mainLbl.setVisible(canSync);
       mainSpinner.setVisible(canSync);
+      
       boolean marklin = MARKLIN_CS.equals(selectedCommandStation.getId());
       bus1Lbl.setVisible(canSync && marklin);
       bus1Spinner.setVisible(canSync && marklin);
       bus2Lbl.setVisible(canSync && marklin);
       bus2Spinner.setVisible(canSync && marklin);
       bus3Lbl.setVisible(canSync && marklin);
+      
       bus3Spinner.setVisible(canSync && marklin);
       boolean spinnerEditable = canSync && editable
               && !MARKLIN_CS.equals(selectedCommandStation.getId())
               && !ESU_ECOS.equals(selectedCommandStation.getId());
+      
       mainSpinner.setEnabled(spinnerEditable);
       bus1Spinner.setEnabled(spinnerEditable);
       bus2Spinner.setEnabled(spinnerEditable);
       bus3Spinner.setEnabled(spinnerEditable);
 
       if (canSync) {
+        
         List<FeedbackModule> modules = ((FeedbackController) controller).getFeedbackModules();
         if (modules != null) {
           for (FeedbackModule module : modules) {
@@ -1201,7 +1207,6 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
   }//GEN-LAST:event_commandStationCBActionPerformed
 
   private void virtualCBActionPerformed(ActionEvent evt) {//GEN-FIRST:event_virtualCBActionPerformed
-
     if (updatingUi || !requireConfigurationAllowed()) {
       return;
     }
@@ -1325,8 +1330,11 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
       return;
     }
 
+    Integer mainModuleCount = (Integer) mainSpinner.getValue();
+
+    Logger.trace("Try to update, Current Feedbackmodules Main: {}, Bus 1: {}, Bus 2: {}, Bus 3: {}", mainSpinner.getValue(), bus1Spinner.getValue(), bus2Spinner.getValue(), bus3Spinner.getValue());
     setBusy(true);
-    executor.execute(() -> updateSensors(fc));
+    executor.execute(() -> updateSensors(fc, mainModuleCount));
   }//GEN-LAST:event_updateBtnActionPerformed
 
   private void formComponentShown(java.awt.event.ComponentEvent evt) {//GEN-FIRST:event_formComponentShown
@@ -1358,12 +1366,24 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     }
   }
 
-  private void updateSensors(FeedbackController feedback) {
+  private void updateSensors(FeedbackController feedback, Integer mainModuleCount) {
     try {
       List<FeedbackModule> modules = feedback.getFeedbackModules();
       if (modules == null) {
         throw new IllegalStateException("No feedback modules returned by the station");
       }
+
+      if (modules.size() < mainModuleCount) {
+        Logger.trace("FeedbackContoller reports less modules ({}) then currently set on screen ({})!", modules.size(), mainModuleCount);
+
+        //Add modules
+        CommandStationBean defaultCS = PersistenceFactory.getService().getDefaultCommandStation();
+        for (int i = modules.size(); i < mainModuleCount; i++) {
+          modules.add(new FeedbackModule(i, i + 1, defaultCS.getId()));
+        }
+
+      }
+
       int updated = 0;
       for (FeedbackModule module : modules) {
         List<SensorBean> sensors = module.getSensors();
@@ -1422,12 +1442,6 @@ public class CommandStationPanel extends JPanel implements TreeSelectionListener
     }
   }
 
-//  private JFrame getParentFrame() {
-//    if (SwingUtilities.getRoot(this) instanceof JFrame frame) {
-//      return frame;
-//    }
-//    return null;
-//  }
   private void checkConnection(CommandStationBean draft) {
     boolean reachable;
     try {

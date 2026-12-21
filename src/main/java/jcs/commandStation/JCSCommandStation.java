@@ -490,7 +490,7 @@ public class JCSCommandStation {
       startSensorEventHandler();
     }
 
-    Logger.debug("Connected Controllers:  Decoder: " + (decoderControllerConnected ? "Yes" : "No") + " Accessory: " + accessoryCntrConnected + " Feedback: " + feedbackCntrConnected);
+    Logger.debug("Connected Controllers:  DecoderConnected: {}, AccessoryConnected {}, Feedback Connected {}", (decoderControllerConnected ? "Yes" : "No"), accessoryCntrConnected, feedbackCntrConnected);
 
     if (decoderControllerConnected && !alreadyConnected && decoderController != null) {
       decoderController.addConnectionEventListener(new ControllerConnectionListener(this, decoderController));
@@ -550,17 +550,16 @@ public class JCSCommandStation {
         }
       }
       if (!stopped) {
-        Logger.warn("Activation STOP could not be confirmed; refusing to activate {}",
-                commandStation.getId());
+        Logger.warn("Activation STOP could not be confirmed; refusing to activate {}", commandStation.getId());
         return false;
       }
     }
 
     // Preserve legacy initial Märklin GO on ordinary startup, but never
     // automatically power on a newly activated command station.
-    if (!wasRecovering && !activationPowerOffPending
-            && decoderController instanceof MarklinCentralStationImpl) {
-      Logger.info("Initial connection: requesting track power ON");
+    if (!wasRecovering && !activationPowerOffPending) {
+      Logger.trace("Initial connection; requesting track power ON");
+
       if (!decoderController.power(true) || !decoderController.isPower()) {
         Logger.warn("Initial connection established, but track power could not be switched on");
       }
