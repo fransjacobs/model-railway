@@ -86,14 +86,10 @@ public class LocomotiveTablePanel extends JPanel implements RefreshEventListener
 
       @Override
       protected Transferable createTransferable(JComponent c) {
-        JTable table = (JTable) c;
-        int selectedRow = table.getSelectedRow();
-        if (selectedRow < 0) {
-          return null; // No selection, so nothing to transfer.
+        LocomotiveBean locomotiveBean = getSelectedLocomotive();
+        if (locomotiveBean == null) {
+          return null;
         }
-
-        LocomotiveBeanTableModel model = (LocomotiveBeanTableModel) locomotiveTable.getModel();
-        LocomotiveBean locomotiveBean = model.getBeanAt(selectedRow);
 
         //refresh the data as it might have changed...
         //Check if this locomotive is not already placed on the track
@@ -180,16 +176,25 @@ public class LocomotiveTablePanel extends JPanel implements RefreshEventListener
   }// </editor-fold>//GEN-END:initComponents
 
   private void locomotiveTableMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_locomotiveTableMouseReleased
-    int row = locomotiveTable.getSelectedRow();
+    LocomotiveBean loc = getSelectedLocomotive();
+    if (loc == null) {
+      return;
+    }
 
-    LocomotiveBean loc = locomotiveBeanTableModel.getBeanAt(row);
-    //Logger.trace("Selected " + loc.getName() + " " + evt.getClickCount());
     if (evt.getClickCount() == 2) {
       showDriverCabDialog(loc);
     }
 
     fireSelectionChangedListeners(loc);
   }//GEN-LAST:event_locomotiveTableMouseReleased
+
+  private LocomotiveBean getSelectedLocomotive() {
+    int viewRow = locomotiveTable.getSelectedRow();
+    if (viewRow < 0) {
+      return null;
+    }
+    return locomotiveBeanTableModel.getBeanAt(locomotiveTable.convertRowIndexToModel(viewRow));
+  }
 
   private void fireSelectionChangedListeners(LocomotiveBean locomotive) {
     if (locomotive.getId() != null) {
@@ -209,7 +214,7 @@ public class LocomotiveTablePanel extends JPanel implements RefreshEventListener
     locomotiveSelectionChangedListeners.remove(listener);
   }
 
-  private java.awt.Frame getParentFrame() {
+  private JFrame getParentFrame() {
     JFrame frame = (JFrame) SwingUtilities.getRoot(this);
     return frame;
   }
