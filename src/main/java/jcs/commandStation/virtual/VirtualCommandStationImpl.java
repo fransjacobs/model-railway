@@ -44,8 +44,6 @@ import jcs.commandStation.entities.InfoBean;
 import jcs.commandStation.events.AllSensorEventsListener;
 import jcs.entities.LocomotiveBean;
 import jcs.entities.SensorBean;
-import jcs.entities.TileBean;
-import jcs.entities.TileBean.TileType;
 import jcs.persistence.PersistenceFactory;
 import jcs.util.NetworkUtil;
 import org.tinylog.Logger;
@@ -84,15 +82,13 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
     infoBean.setArticleNumber(commandStationBean.getShortName());
     infoBean.setHostname(getIp());
 
-    power(true);
-
     return connected;
   }
 
   @Override
   public void disconnect() {
-    this.connected = false;
-    this.infoBean = null;
+    connected = false;
+    infoBean = null;
 
   }
 
@@ -103,7 +99,7 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
 
   @Override
   public InfoBean getCommandStationInfo() {
-    return this.infoBean;
+    return infoBean;
   }
 
   @Override
@@ -127,10 +123,10 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
 
   @Override
   public boolean power(boolean on) {
-    Logger.trace("Switching Power " + (on ? "On" : "Off"));
-    if (this.connected) {
-      this.power = on;
-      Logger.trace("Power is " + (power ? "On" : "Off"));
+    Logger.trace("Switching Power {}", (on ? "On" : "Off"));
+    if (connected) {
+      power = on;
+      Logger.trace("Power is {}", (power ? "On" : "Off"));
       PowerEvent pe = new PowerEvent(this.power);
 
       executor.execute(() -> fireAllPowerEventListeners(pe));
@@ -152,14 +148,14 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
   @Override
   public void changeDirection(int locUid, LocomotiveBean.Direction direction) {
     if (this.power && this.connected) {
-      Logger.debug("locUid " + locUid + " direction " + direction);
+      Logger.debug("locUid {}, direction: {}", locUid, direction);
 
       LocomotiveDirectionEvent lde = new LocomotiveDirectionEvent(locUid, commandStationBean.getId(), direction);
 
       notifyLocomotiveDirectionEventListeners(lde);
     } else {
       if (!this.power) {
-        Logger.warn("Can't change direction of locUid: " + locUid + " Power is OFF!");
+        Logger.warn("Can't change direction of locUid: {} Power is OFF!", locUid);
       }
     }
   }
@@ -177,7 +173,7 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
   @Override
   public void changeVelocity(int locUid, int speed, LocomotiveBean.Direction direction) {
     if (this.power && connected) {
-      Logger.debug("locUid " + locUid + " speed " + speed);
+      Logger.debug("locUid {}, speed {}", locUid, speed);
 
       LocomotiveSpeedEvent lse = new LocomotiveSpeedEvent(locUid, commandStationBean.getId(), speed);
 
@@ -194,7 +190,7 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
       });
     } else {
       if (!this.power) {
-        Logger.warn("Can't change velocity locUid: " + locUid + " Power is OFF!");
+        Logger.warn("Can't change velocity locUid: {}  Power is OFF!", locUid);
       }
     }
   }
@@ -208,12 +204,12 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
   @Override
   public void changeFunctionValue(int locUid, int functionNumber, boolean flag) {
     if (this.power && connected) {
-      Logger.debug("locUid " + locUid + " functionNumber " + functionNumber + " " + (flag ? "on" : "off"));
+      Logger.debug("locUid {} functionNumber {}: {} ", locUid, functionNumber, (flag ? "on" : "off"));
       LocomotiveFunctionEvent lfe = new LocomotiveFunctionEvent(locUid, commandStationBean.getId(), functionNumber, flag);
       executor.execute(() -> fireAllFunctionEventListeners(lfe));
     } else {
       if (!this.power) {
-        Logger.warn("Can't change function " + functionNumber + " of locUid: " + locUid + " Power is OFF!");
+        Logger.warn("Can't change function # {} of locUid: {} Power is OFF!", functionNumber, locUid);
       }
     }
   }
@@ -262,12 +258,11 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
       ab.setCommandStationId(commandStationBean.getId());
 
       AccessoryEvent ae = new AccessoryEvent(ab);
-      //executor.execute(() -> fireAllAccessoryEventListeners(ae));
-      Logger.trace("Switched accessory " + id + " to " + value.getValue());
+      Logger.trace("Switched accessoryId: {} to {}", id, value.getValue());
       fireAllAccessoryEventListeners(ae);
     } else {
       if (!this.power) {
-        Logger.warn("Can't switch accessory " + address + " to: " + value + " Power is OFF!");
+        Logger.warn("Can't switch accessory Address {} to: {} Power is OFF!", address, value);
       }
     }
   }
@@ -275,7 +270,7 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
   private void fireAllAccessoryEventListeners(final AccessoryEvent accessoryEvent) {
     for (AccessoryEventListener listener : this.accessoryEventListeners) {
       listener.onAccessoryChange(accessoryEvent);
-      Logger.trace("Fired accessory listener " + accessoryEvent.getAccessoryBean().getId());
+      Logger.trace("Fired accessory listener {}", accessoryEvent.getAccessoryBean().getId());
     }
   }
 
@@ -286,20 +281,14 @@ public class VirtualCommandStationImpl extends AbstractController implements Dec
 
   @Override
   public List<FeedbackModule> getFeedbackModules() {
-    List<TileBean> tileBeans = PersistenceFactory.getService().getTileBeans();
-    List<TileBean> sensorTileBeans = new ArrayList<>();
-    //Filter the sensors
-    for (TileBean tb : tileBeans) {
-      if (TileType.SENSOR == tb.getTileType()) {
-        sensorTileBeans.add(tb);
-      }
-    }
-    Logger.trace("Found " + sensorTileBeans.size() + " Sensors");
-    int nrOfFeedbackModules = (int) Math.ceil((double) sensorTileBeans.size() / 16);
+    List<SensorBean> sensors = PersistenceFactory.getService().getSensors();
+
+    Logger.trace("Found {} Sensors.", sensors.size());
+    int nrOfFeedbackModules = (int) Math.ceil((double) sensors.size() / 16);
 
     List<FeedbackModule> feedbackModules = new ArrayList<>();
     for (int i = 0; i < nrOfFeedbackModules; i++) {
-      FeedbackModule fm = new FeedbackModule(i, i + 1, this.commandStationBean.getId());
+      FeedbackModule fm = new FeedbackModule(i, i + 1, commandStationBean.getId());
       feedbackModules.add(fm);
     }
 

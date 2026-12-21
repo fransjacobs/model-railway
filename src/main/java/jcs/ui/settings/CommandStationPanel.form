@@ -898,7 +898,7 @@
                     <Component class="javax.swing.JSpinner" name="mainSpinner">
                       <Properties>
                         <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-                          <SpinnerModel initial="0" maximum="31" numberType="java.lang.Integer" stepSize="1" type="number"/>
+                          <SpinnerModel initial="0" maximum="31" minimum="0" numberType="java.lang.Integer" stepSize="1" type="number"/>
                         </Property>
                         <Property name="name" type="java.lang.String" value="mainSpinner" noResource="true"/>
                       </Properties>
@@ -916,7 +916,7 @@
                     <Component class="javax.swing.JSpinner" name="bus1Spinner">
                       <Properties>
                         <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-                          <SpinnerModel initial="0" maximum="31" numberType="java.lang.Integer" stepSize="1" type="number"/>
+                          <SpinnerModel initial="0" maximum="31" minimum="0" numberType="java.lang.Integer" stepSize="1" type="number"/>
                         </Property>
                         <Property name="name" type="java.lang.String" value="bus1Spinner" noResource="true"/>
                       </Properties>
@@ -934,7 +934,7 @@
                     <Component class="javax.swing.JSpinner" name="bus2Spinner">
                       <Properties>
                         <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-                          <SpinnerModel initial="0" maximum="31" numberType="java.lang.Integer" stepSize="1" type="number"/>
+                          <SpinnerModel initial="0" maximum="31" minimum="0" numberType="java.lang.Integer" stepSize="1" type="number"/>
                         </Property>
                         <Property name="name" type="java.lang.String" value="bus2Spinner" noResource="true"/>
                       </Properties>
@@ -952,7 +952,7 @@
                     <Component class="javax.swing.JSpinner" name="bus3Spinner">
                       <Properties>
                         <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-                          <SpinnerModel initial="0" maximum="31" numberType="java.lang.Integer" stepSize="1" type="number"/>
+                          <SpinnerModel initial="0" maximum="31" minimum="0" numberType="java.lang.Integer" stepSize="1" type="number"/>
                         </Property>
                         <Property name="name" type="java.lang.String" value="bus3Spinner" noResource="true"/>
                       </Properties>
