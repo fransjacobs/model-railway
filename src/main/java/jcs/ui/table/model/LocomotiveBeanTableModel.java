@@ -82,10 +82,9 @@ public class LocomotiveBeanTableModel extends AbstractBeanTableModel<LocomotiveB
       case 1 ->
         String.class;
       case 2 ->
-        String.class;
-      case 3 ->
         Integer.class;
-      //String.class;
+      case 3 ->
+        String.class;
       default ->
         String.class;
     };

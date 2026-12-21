@@ -132,19 +132,22 @@ public class DispatcherTablePanel extends JPanel implements RailControllerStatus
   }// </editor-fold>//GEN-END:initComponents
 
   private void dispatcherTableMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_dispatcherTableMouseReleased
-    int row = dispatcherTable.getSelectedRow();
-
-    if (!locomotiveDispatcherTableModel.getBeans().isEmpty()) {
-      Dispatcher dispatcher = locomotiveDispatcherTableModel.getBeanAt(row);
-      if (row >= 0 && dispatcher != null) {
-        Logger.trace("Selected " + dispatcher.getName() + " " + evt.getClickCount());
-
-        if (evt.getClickCount() == 2) {
-          showDriverCabDialog(dispatcher.getLocomotiveBean());
-        }
-        fireSelectionChangedListeners(dispatcher);
-      }
+    int viewRow = dispatcherTable.getSelectedRow();
+    if (viewRow < 0) {
+      return;
     }
+
+    int modelRow = dispatcherTable.convertRowIndexToModel(viewRow);
+    Dispatcher dispatcher = locomotiveDispatcherTableModel.getBeanAt(modelRow);
+    if (dispatcher == null) {
+      return;
+    }
+
+    Logger.trace("Selected " + dispatcher.getName() + " " + evt.getClickCount());
+    if (evt.getClickCount() == 2) {
+      showDriverCabDialog(dispatcher.getLocomotiveBean());
+    }
+    fireSelectionChangedListeners(dispatcher);
   }//GEN-LAST:event_dispatcherTableMouseReleased
 
   private void fireSelectionChangedListeners(Dispatcher dispatcher) {
