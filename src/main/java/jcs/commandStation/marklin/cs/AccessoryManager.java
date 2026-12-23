@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import jcs.commandStation.events.AccessoryEvent;
 import jcs.commandStation.events.AccessoryEventListener;
 import jcs.commandStation.marklin.cs.can.CanMessage;
@@ -172,7 +173,11 @@ class AccessoryManager {
       }
 
       CanMessage message = marklinCentralStationImpl.sendMessage(switchMessage);
+      boolean interrupted = waitBetweenThreeWaySwitchCommands();
       CanMessage message2 = marklinCentralStationImpl.sendMessage(switchMessage2);
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
 
       AccessoryEvent ae = AccessoryMessage.parse(message);
       AccessoryEvent ae2 = AccessoryMessage.parse(message2);
@@ -227,6 +232,30 @@ class AccessoryManager {
 
       AccessoryEvent ae = AccessoryMessage.parse(message);
       update(ae);
+    }
+  }
+
+  /**
+   * Wait at least 100 ms between the two solenoid commands for a three-way switch.<br>
+   * If interrupted, complete the delay and restore the interrupt flag after the second command has been sent.
+   *
+   * @return true when the thread was interrupted while waiting
+   */
+  private boolean waitBetweenThreeWaySwitchCommands() {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
+    boolean interrupted = false;
+
+    while (true) {
+      long remaining = deadline - System.nanoTime();
+      if (remaining <= 0) {
+        return interrupted;
+      }
+
+      try {
+        TimeUnit.NANOSECONDS.sleep(remaining);
+      } catch (InterruptedException ex) {
+        interrupted = true;
+      }
     }
   }
 
