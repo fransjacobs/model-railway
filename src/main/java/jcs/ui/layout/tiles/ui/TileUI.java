@@ -73,10 +73,10 @@ public abstract class TileUI extends ComponentUI {
   }
 
   protected TileUI() {
-    this.backgroundColor = DEFAULT_BACKGROUND_COLOR;
+    backgroundColor = DEFAULT_BACKGROUND_COLOR;
     LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
-    this.trackColor = colors.trackColor();
-    this.trackRouteColor = colors.routeColor();
+    trackColor = colors.trackColor();
+    trackRouteColor = colors.routeColor();
   }
 
   protected BufferedImage getOrCreateImage() {
