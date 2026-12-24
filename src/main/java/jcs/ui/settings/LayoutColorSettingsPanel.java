@@ -17,24 +17,35 @@ package jcs.ui.settings;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JColorChooser;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingWorker;
 import javax.swing.SwingConstants;
+import javax.swing.UIManager;
 import javax.swing.colorchooser.AbstractColorChooserPanel;
 import jcs.entities.JCSPropertyBean;
 import jcs.persistence.PersistenceFactory;
@@ -55,6 +66,8 @@ import org.tinylog.Logger;
 public class LayoutColorSettingsPanel extends JPanel {
 
   private static final long serialVersionUID = -2685519298082792704L;
+  private static final int SWATCH_COLUMNS = 31;
+  private static final int MAX_RECENT_COLORS = 12;
 
   private Color trackColor;
   private Color routeColor;
@@ -64,6 +77,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   private Color sensorOccupiedColor;
 
   private final LayoutColorPalette layoutColorPalette;
+  private final Deque<Color> recentColors = new ArrayDeque<>();
 
   public LayoutColorSettingsPanel() {
     layoutColorPalette = LayoutColorPalette.getInstance();
@@ -458,9 +472,55 @@ public class LayoutColorSettingsPanel extends JPanel {
             "Save Layout Colors", JOptionPane.ERROR_MESSAGE);
   }
 
+  private Color chooseColor(String title, Color currentColor) {
+    JColorChooser chooser = createColorChooser(currentColor, recentColors);
+    Color[] selectedColor = new Color[1];
+    JDialog dialog = JColorChooser.createDialog(this, title, true, chooser,
+            event -> selectedColor[0] = chooser.getColor(), null);
+    try {
+      dialog.setVisible(true);
+    } finally {
+      dialog.dispose();
+    }
+    if (selectedColor[0] != null) {
+      rememberRecentColor(recentColors, selectedColor[0]);
+    }
+    return selectedColor[0];
+  }
+
+  private static JColorChooser createColorChooser(Color currentColor, Deque<Color> recentColors) {
+    Deque<Color> dialogRecents = new ArrayDeque<>(recentColors);
+    rememberRecentColor(dialogRecents, currentColor);
+
+    JColorChooser chooser = new JColorChooser(currentColor);
+    List<AbstractColorChooserPanel> panels = new ArrayList<>();
+    panels.add(new LayoutSwatchChooserPanel(currentColor, dialogRecents));
+    for (AbstractColorChooserPanel panel : chooser.getChooserPanels()) {
+      String swatchesName = UIManager.getString("ColorChooser.swatchesNameText", panel.getLocale());
+      if (swatchesName == null || !swatchesName.equals(panel.getDisplayName())) {
+        panels.add(panel);
+      }
+    }
+    for (AbstractColorChooserPanel panel : panels) {
+      panel.setColorTransparencySelectionEnabled(false);
+    }
+    chooser.setChooserPanels(panels.toArray(AbstractColorChooserPanel[]::new));
+    // Installing the color model panels can round the initial RGB value.
+    chooser.setColor(currentColor);
+    return chooser;
+  }
+
+  private static void rememberRecentColor(Deque<Color> history, Color color) {
+    history.remove(color);
+    history.addFirst(color);
+    if (history.size() > MAX_RECENT_COLORS) {
+      history.removeLast();
+    }
+  }
+
 
   private void trackColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_trackColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Track Color", trackColor, false);
+    Color chosen = chooseColor("Choose Track Color", trackColor);
 
     if (chosen != null) {
       trackColor = chosen;
@@ -471,7 +531,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   }//GEN-LAST:event_trackColorChooserBtnActionPerformed
 
   private void routeColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_routeColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Route Color", routeColor, false);
+    Color chosen = chooseColor("Choose Route Color", routeColor);
 
     if (chosen != null) {
       routeColor = chosen;
@@ -481,7 +541,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   }//GEN-LAST:event_routeColorChooserBtnActionPerformed
 
   private void turnoutRedColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_turnoutRedColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Turnout \"Red\" Color", turnoutRedColor, false);
+    Color chosen = chooseColor("Choose Turnout \"Red\" Color", turnoutRedColor);
 
     if (chosen != null) {
       turnoutRedColor = chosen;
@@ -491,7 +551,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   }//GEN-LAST:event_turnoutRedColorChooserBtnActionPerformed
 
   private void turnoutGreenColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_turnoutGreenColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Turnout \"Green\" Color", turnoutGreenColor, false);
+    Color chosen = chooseColor("Choose Turnout \"Green\" Color", turnoutGreenColor);
 
     if (chosen != null) {
       turnoutGreenColor = chosen;
@@ -501,7 +561,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   }//GEN-LAST:event_turnoutGreenColorChooserBtnActionPerformed
 
   private void sensorFreeColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_sensorFreeColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Sensor \"Free\" Color", sensorFreeColor, false);
+    Color chosen = chooseColor("Choose Sensor \"Free\" Color", sensorFreeColor);
 
     if (chosen != null) {
       sensorFreeColor = chosen;
@@ -511,7 +571,7 @@ public class LayoutColorSettingsPanel extends JPanel {
   }//GEN-LAST:event_sensorFreeColorChooserBtnActionPerformed
 
   private void sensorOccupiedColorChooserBtnActionPerformed(ActionEvent evt) {//GEN-FIRST:event_sensorOccupiedColorChooserBtnActionPerformed
-    Color chosen = JColorChooser.showDialog(this, "Choose Sensor \"Occupied\" Color", sensorOccupiedColor, false);
+    Color chosen = chooseColor("Choose Sensor \"Occupied\" Color", sensorOccupiedColor);
 
     if (chosen != null) {
       sensorOccupiedColor = chosen;
@@ -563,42 +623,118 @@ public class LayoutColorSettingsPanel extends JPanel {
   private JLabel turnoutRedColorLbl;
   // End of variables declaration//GEN-END:variables
 
-  private class RecentColorsPanel extends AbstractColorChooserPanel {
+  private static final class LayoutSwatchChooserPanel extends AbstractColorChooserPanel {
 
+    private final Color openingColor;
     private final Deque<Color> recent;
-    private final JPanel swatchBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+    private final JPanel recentSwatches = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 2));
 
-    RecentColorsPanel(Deque<Color> recent) {
+    LayoutSwatchChooserPanel(Color openingColor, Deque<Color> recent) {
+      this.openingColor = openingColor;
       this.recent = recent;
     }
 
     @Override
     protected void buildChooser() {
-      setLayout(new BorderLayout());
-      add(swatchBox, BorderLayout.NORTH);
-      updateChooser();
+      removeAll();
+      setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+      JPanel palette = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 2));
+      palette.setBorder(BorderFactory.createTitledBorder("Palette"));
+      JPanel grid = new JPanel(new GridLayout(0, SWATCH_COLUMNS, 1, 1));
+      for (Color color : paletteColors(openingColor)) {
+        grid.add(createSwatch(color, () -> {
+          rememberRecentColor(recent, color);
+          rebuildRecentSwatches();
+          getColorSelectionModel().setSelectedColor(color);
+        }));
+      }
+      palette.add(grid);
+      add(palette);
+
+      recentSwatches.setBorder(BorderFactory.createTitledBorder("Recent"));
+      add(recentSwatches);
+      rebuildRecentSwatches();
+    }
+
+    private static Set<Color> paletteColors(Color openingColor) {
+      Set<Color> colors = new LinkedHashSet<>();
+      int[] grayLevels = {255, 230, 192, 160, 128, 96, 64, 48, 24, 0};
+      float[][] saturationAndBrightness = {
+        {0.15f, 1f}, {0.30f, 1f}, {0.50f, 1f}, {0.75f, 1f}, {1f, 1f},
+        {1f, 0.85f}, {1f, 0.70f}, {1f, 0.55f}, {1f, 0.40f}, {1f, 0.25f}
+      };
+      int hueCount = SWATCH_COLUMNS - 1;
+      for (int row = 0; row < grayLevels.length; row++) {
+        int gray = grayLevels[row];
+        colors.add(new Color(gray, gray, gray));
+        float saturation = saturationAndBrightness[row][0];
+        float brightness = saturationAndBrightness[row][1];
+        for (int hue = 0; hue < hueCount; hue++) {
+          colors.add(Color.getHSBColor((float) hue / hueCount, saturation, brightness));
+        }
+      }
+      // Include arbitrary RGB colors saved before opening the dialog.
+      colors.add(openingColor);
+      return colors;
+    }
+
+    private void rebuildRecentSwatches() {
+      recentSwatches.removeAll();
+      for (Color color : recent) {
+        recentSwatches.add(createSwatch(color, () -> getColorSelectionModel().setSelectedColor(color)));
+      }
+      recentSwatches.revalidate();
+      recentSwatches.repaint();
+    }
+
+    private JButton createSwatch(Color color, Runnable selectColor) {
+      final int swatchSize = 14;
+      JButton button = new JButton(new Icon() {
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+          Graphics swatch = graphics.create();
+          try {
+            swatch.setColor(color);
+            swatch.fillRect(x, y, swatchSize, swatchSize);
+            if (color.equals(getColorFromModel())) {
+              int brightness = (color.getRed() * 299 + color.getGreen() * 587 + color.getBlue() * 114) / 1000;
+              swatch.setColor(brightness < 128 ? Color.WHITE : Color.BLACK);
+              int end = swatchSize - 4;
+              swatch.drawLine(x + 3, y + 3, x + end, y + end);
+              swatch.drawLine(x + end, y + 3, x + 3, y + end);
+            }
+          } finally {
+            swatch.dispose();
+          }
+        }
+
+        @Override
+        public int getIconWidth() {
+          return swatchSize;
+        }
+
+        @Override
+        public int getIconHeight() {
+          return swatchSize;
+        }
+      });
+      button.setMargin(new Insets(1, 1, 1, 1));
+      button.setPreferredSize(new Dimension(18, 18));
+      String hex = LayoutColorPalette.toHex(color);
+      button.setToolTipText(hex);
+      button.getAccessibleContext().setAccessibleName(hex);
+      button.addActionListener(event -> selectColor.run());
+      return button;
     }
 
     @Override
     public void updateChooser() {
-      swatchBox.removeAll();
-      for (Color c : recent) {
-        JButton btn = new JButton();
-        btn.setPreferredSize(new Dimension(28, 28));
-        btn.setBackground(c);
-        btn.setOpaque(true);
-        btn.setBorderPainted(true);
-        btn.setToolTipText(String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue()));
-        btn.addActionListener(e -> getColorSelectionModel().setSelectedColor(c));
-        swatchBox.add(btn);
-      }
-      swatchBox.revalidate();
-      swatchBox.repaint();
+      repaint();
     }
 
     @Override
     public String getDisplayName() {
-      return "Recent";
+      return "Swatches";
     }
 
     @Override
