@@ -31,28 +31,8 @@ public final class LayoutColorPalette {
   public static final String ROUTE_COLOR = "layout.route.color";
   public static final String TURNOUT_RED_COLOR = "layout.turnout.red";
   public static final String TURNOUT_GREEN_COLOR = "layout.turnout.green";
-
-  /**
-   * Immutable set of layout colors.
-   */
-  public record Colors(Color trackColor, Color routeColor, Color turnoutRedColor, Color turnoutGreenColor) {
-
-    public Colors {
-      Objects.requireNonNull(trackColor, "trackColor");
-      Objects.requireNonNull(routeColor, "routeColor");
-      Objects.requireNonNull(turnoutRedColor, "turnoutRedColor");
-      Objects.requireNonNull(turnoutGreenColor, "turnoutGreenColor");
-    }
-
-    public static Colors defaults() {
-      return new Colors(Color.lightGray, Color.darkGray, Color.red, Color.green);
-    }
-  }
-
-  private static class Holder {
-
-    private static final LayoutColorPalette INSTANCE = new LayoutColorPalette();
-  }
+  public static final String SENSOR_FREE_COLOR = "layout.sensor.free";
+  public static final String SENSOR_OCCUPIED_COLOR = "layout.sensor.occupied";
 
   private volatile Colors colors = Colors.defaults();
 
@@ -61,6 +41,11 @@ public final class LayoutColorPalette {
 
   public static LayoutColorPalette getInstance() {
     return Holder.INSTANCE;
+  }
+
+  private static class Holder {
+
+    private static final LayoutColorPalette INSTANCE = new LayoutColorPalette();
   }
 
   /**
@@ -72,7 +57,10 @@ public final class LayoutColorPalette {
             readColor(TRACK_COLOR, Color.lightGray),
             readColor(ROUTE_COLOR, Color.darkGray),
             readColor(TURNOUT_RED_COLOR, Color.red),
-            readColor(TURNOUT_GREEN_COLOR, Color.green));
+            readColor(TURNOUT_GREEN_COLOR, Color.green),
+            readColor(SENSOR_FREE_COLOR, Color.green),
+            readColor(SENSOR_OCCUPIED_COLOR, Color.red)
+    );
     Logger.trace("Layout colors loaded: {}", colorsToString(colors));
   }
 
@@ -110,6 +98,14 @@ public final class LayoutColorPalette {
     return colors.turnoutGreenColor();
   }
 
+  public Color getSensorFreeColor() {
+    return colors.sensorFreeColor();
+  }
+
+  public Color getSensorOccupiedColor() {
+    return colors.sensorOccupiedColor();
+  }
+
   public void setNewColors(Colors newColors) {
     colors = Objects.requireNonNull(newColors, "newColors");
     Logger.trace("Layout colors updated: {}", colorsToString(newColors));
@@ -119,11 +115,33 @@ public final class LayoutColorPalette {
     return "Track=" + toHex(colors.trackColor())
             + ", Route=" + toHex(colors.routeColor())
             + ", TurnoutRed=" + toHex(colors.turnoutRedColor())
-            + ", TurnoutGreen=" + toHex(colors.turnoutGreenColor());
+            + ", TurnoutGreen=" + toHex(colors.turnoutGreenColor())
+            + ", SensorFree=" + toHex(colors.sensorFreeColor())
+            + ", SensorOccupied=" + toHex(colors.sensorOccupiedColor());
   }
 
   public static String toHex(Color color) {
     Objects.requireNonNull(color, "color");
     return String.format("#%02X%02X%02X", color.getRed(), color.getGreen(), color.getBlue());
   }
+
+  /**
+   * Immutable set of layout colors.
+   */
+  public record Colors(Color trackColor, Color routeColor, Color turnoutRedColor, Color turnoutGreenColor, Color sensorFreeColor, Color sensorOccupiedColor) {
+
+    public Colors {
+      Objects.requireNonNull(trackColor, "trackColor");
+      Objects.requireNonNull(routeColor, "routeColor");
+      Objects.requireNonNull(turnoutRedColor, "turnoutRedColor");
+      Objects.requireNonNull(turnoutGreenColor, "turnoutGreenColor");
+      Objects.requireNonNull(sensorFreeColor, "sensorFreeColor");
+      Objects.requireNonNull(sensorOccupiedColor, "sensorOccupiedColor");
+    }
+
+    public static Colors defaults() {
+      return new Colors(Color.lightGray, Color.darkGray, Color.red, Color.green, Color.green, Color.red);
+    }
+  }
+
 }

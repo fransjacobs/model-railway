@@ -17,6 +17,7 @@ package jcs.ui.settings;
 
 import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
+import jcs.ui.util.LayoutColorPalette;
 import org.tinylog.Logger;
 
 /**
@@ -27,11 +28,14 @@ public class LayoutColorSettingDialog extends javax.swing.JDialog {
 
   private static final long serialVersionUID = 7239288972286180946L;
 
+  private final LayoutColorPalette palette;
+
   /**
    * Creates new form PropertiesDialog
    */
   public LayoutColorSettingDialog(java.awt.Frame parent, boolean modal) {
     super(parent, modal);
+    palette = LayoutColorPalette.getInstance();
     initComponents();
   }
 
@@ -45,7 +49,7 @@ public class LayoutColorSettingDialog extends javax.swing.JDialog {
     layoutColorSettingsPanel1 = new jcs.ui.settings.LayoutColorSettingsPanel();
 
     setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
-    setTitle("Properties");
+    setTitle("Color Properties");
     getContentPane().add(layoutColorSettingsPanel1, java.awt.BorderLayout.CENTER);
 
     pack();

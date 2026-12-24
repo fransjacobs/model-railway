@@ -129,9 +129,6 @@ public class SwitchUI extends TileUI implements MouseListener, MouseMotionListen
     if (accessoryValue == null) {
       accessoryValue = AccessoryBean.AccessoryValue.OFF;
     }
-//    if(model.getAccessory() != null) {
-//      Logger.trace(tile.getId()+", Accessory "+model.getAccessory().getId()+" value "+accessoryValue);
-//    }  
     LayoutColorPalette.Colors colors = LayoutColorPalette.getInstance().getColors();
     switch (accessoryValue) {
       case RED -> {

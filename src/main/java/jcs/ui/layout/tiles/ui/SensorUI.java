@@ -33,6 +33,7 @@ import jcs.entities.SensorBean;
 import jcs.ui.layout.tiles.Tile;
 import jcs.ui.layout.tiles.TileCache;
 import jcs.ui.layout.tiles.TileModel;
+import jcs.ui.util.LayoutColorPalette;
 
 public class SensorUI extends StraightUI implements MouseListener, MouseMotionListener {
 
@@ -68,12 +69,14 @@ public class SensorUI extends StraightUI implements MouseListener, MouseMotionLi
     float radius = 300;
     float[] dist = {0.0f, 0.6f};
 
+    LayoutColorPalette.Colors paletteColors = LayoutColorPalette.getInstance().getColors();
+
     if (model.isSensorActive()) {
-      Color[] colors = {Color.red.brighter(), Color.red.darker()};
+      Color[] colors = {paletteColors.sensorOccupiedColor().brighter(), paletteColors.sensorOccupiedColor().darker()};
       RadialGradientPaint foreground = new RadialGradientPaint(cp, radius, dist, colors, MultipleGradientPaint.CycleMethod.REFLECT);
       g2.setPaint(foreground);
     } else {
-      Color[] colors = {Color.green.darker(), Color.green.brighter()};
+      Color[] colors = {paletteColors.sensorFreeColor().darker(), paletteColors.sensorFreeColor().brighter()};
       RadialGradientPaint foreground = new RadialGradientPaint(cp, radius, dist, colors, MultipleGradientPaint.CycleMethod.REFLECT);
       g2.setPaint(foreground);
     }
