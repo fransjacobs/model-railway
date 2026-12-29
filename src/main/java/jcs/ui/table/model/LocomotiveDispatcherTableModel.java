@@ -76,36 +76,17 @@ public class LocomotiveDispatcherTableModel extends AbstractBeanTableModel<Dispa
       javax.swing.SwingUtilities.invokeLater(() -> onStateChange(dispatcher, oldState, newState, comment));
       return;
     }
-    if (beans.contains(dispatcher) && newState.equals(dispatcher.getStateName())) {
-      int idx = beans.indexOf(dispatcher);
-      beans.set(idx, dispatcher);
+    int row = findRowIndex(dispatcher);
+    if (row >= 0 && beans.get(row) == dispatcher && newState.equals(dispatcher.getStateName())) {
       extraStateInfo.put(dispatcher, comment);
-      //Logger.trace("idx: "+idx+" "+dispatcher.getName()+" "+dispatcher.getDispatcherStateString());
       fireTableDataChanged();
     }
   }
 
   @Override
   public int findRowIndex(Dispatcher bean) {
-    int row = -1;
-    if (bean == null) {
-      return row;
-    }
-
-    Object idValue = bean.getName();
-
-    if (idValue != null) {
-      for (int i = 0; i < beans.size(); i++) {
-        Dispatcher b = beans.get(i);
-        Object id = b.getName();
-
-        if (idValue.equals(id)) {
-          row = i;
-          break;
-        }
-      }
-    }
-    return row;
+    // Dispatcher equality uses the persisted locomotive ID.
+    return bean == null || beans == null ? -1 : beans.indexOf(bean);
   }
 
   @Override

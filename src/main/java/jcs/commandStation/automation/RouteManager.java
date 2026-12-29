@@ -37,6 +37,7 @@ import jcs.entities.LocomotiveBean;
 import jcs.entities.LocomotiveBean.Direction;
 import jcs.entities.RouteBean;
 import jcs.entities.RouteElementBean;
+import jcs.entities.SensorBean;
 import jcs.entities.TileBean;
 import jcs.persistence.PersistenceFactory;
 import jcs.persistence.PersistenceService;
@@ -121,7 +122,11 @@ class RouteManager {
     LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
     boolean commuter = locomotive.isCommuter();
 
-    BlockBean departureBlock = PersistenceFactory.getService().getBlock(dispatcher.getDepartureBlockId());
+    String departureBlockId = dispatcher.getDepartureBlockId();
+    BlockBean departureBlock = PersistenceFactory.getService().getBlock(departureBlockId);
+    if (!hasRequiredSensors(departureBlock, departureBlockId)) {
+      return false;
+    }
     String departureSuffix = departureBlock.getDepartureSuffix();
 
     if (departureBlock.getLogicalDirection() == null) {
@@ -195,37 +200,27 @@ class RouteManager {
     for (RouteBean possibleRoute : routes) {
       String destinationTileId = possibleRoute.getToTileId();
       BlockBean destinationBlock = PersistenceFactory.getService().getBlockByTileId(destinationTileId);
+      if (!hasRequiredSensors(destinationBlock, destinationTileId)) {
+        continue;
+      }
 
-      int blockLenght;
+      int blockLenght;      
       if (destinationBlock.getBlockLength() != null) {
         blockLenght = destinationBlock.getBlockLength();
       } else {
         blockLenght = 0;
       }
 
-      boolean plusInactive = !dispatcher.getSensorMonitor().isSensorActive(destinationBlock.getPlusSensorId());
-      boolean minInactive = !dispatcher.getSensorMonitor().isSensorActive(destinationBlock.getMinSensorId());
-
-      Logger.trace("Block {} plus sensor {} bean={} live={}, min sensor {} bean={} live={}",
-              destinationBlock.getId(),
-              destinationBlock.getPlusSensorId(),
-              destinationBlock.getPlusSensorBean().isActive(),
-              dispatcher.getSensorMonitor().isSensorActive(destinationBlock.getPlusSensorId()),
-              destinationBlock.getMinSensorId(),
-              destinationBlock.getMinSensorBean().isActive(),
-              dispatcher.getSensorMonitor().isSensorActive(destinationBlock.getMinSensorId())
-      );
-
+      boolean feedbackClear = isDestinationFeedbackClear(destinationBlock);
       boolean allowedBlock = isAllowed(destinationBlock.isAllowCommuterOnly(), destinationBlock.isAllowNonCommuterOnly(), commuter);
       boolean allowedRoute = isAllowed(possibleRoute.isAllowCommuterOnly(), possibleRoute.isAllowNonCommuterOnly(), commuter);
 
-      Logger.tag(TAG).debug("Destination {} Commuter: {} Permission- Block: {} Route: {}  + sensor: {} - sensor: {} length: {} TrainLength {}",
+      Logger.tag(TAG).debug("Destination {} Commuter: {} Permission- Block: {} Route: {} feedback clear: {} length: {} TrainLength {}",
               destinationBlock.getId(),
               commuter,
               allowedBlock,
               allowedRoute,
-              plusInactive ? "Free" : "Occupied",
-              minInactive ? "Free" : "Occupied",
+              feedbackClear,
               blockLenght,
               trainLenght);
 
@@ -236,7 +231,7 @@ class RouteManager {
         trainFitInBlock = true;
       }
 
-      if (plusInactive && minInactive && allowedBlock && allowedRoute && trainFitInBlock && routeNotOverlapped(possibleRoute)) {
+      if (feedbackClear && allowedBlock && allowedRoute && trainFitInBlock && routeNotOverlapped(possibleRoute)) {
         checkedRoutes.add(possibleRoute);
         Logger.tag(TAG).debug("Dispatcher {} Route {} added as candidate.", this.dispatcher.getName(), possibleRoute.getId());
       }
@@ -248,6 +243,7 @@ class RouteManager {
   Reservation reserveRoute(RouteBean candidate, boolean next, Direction reversal,
           BooleanSupplier active, PersistenceService persistence) {
     if (!canPrepare(active) || candidate.isLocked()
+            || !routeHasRequiredSensors(candidate, persistence)
             || (next ? persistence.hasNextRouteConflict(candidate.getId()) : persistence.hasRouteConflict(candidate.getId()))) {
       return null;
     }
@@ -297,21 +293,47 @@ class RouteManager {
     return ast;
   }
 
-  private boolean isSensorFree(Integer sensorId) {
-    return sensorId == null || !dispatcher.getSensorMonitor().isSensorActive(sensorId);
+  private boolean routeHasRequiredSensors(RouteBean candidate, PersistenceService persistence) {
+    String fromTileId = candidate.getFromTileId();
+    String toTileId = candidate.getToTileId();
+    return hasRequiredSensors(persistence.getBlockByTileId(fromTileId), fromTileId)
+            && hasRequiredSensors(persistence.getBlockByTileId(toTileId), toTileId);
+  }
+
+  private boolean hasRequiredSensors(BlockBean block, String blockRef) {
+    if (block != null) {
+      SensorBean plus = block.getPlusSensorBean();
+      SensorBean min = block.getMinSensorBean();
+      Integer plusId = block.getPlusSensorId();
+      Integer minId = block.getMinSensorId();
+      if (plusId != null && minId != null && !plusId.equals(minId)
+              && plus != null && plusId.equals(plus.getId())
+              && min != null && minId.equals(min.getId())) {
+        return true;
+      }
+    }
+    Logger.tag(TAG).debug("Dispatcher {} skipped block {}: automatic routing requires two distinct linked sensors (+ and -)",
+            dispatcher.getName(), blockRef);
+    return false;
+  }
+
+  private boolean isDestinationFeedbackClear(BlockBean destination) {
+    SensorMonitor monitor = dispatcher.getSensorMonitor();
+    return monitor != null && !monitor.isSensorActive(destination.getPlusSensorId())
+            && !monitor.isSensorActive(destination.getMinSensorId());
   }
 
   private boolean isNextRouteAvailable(RouteBean route, boolean commuter, int trainLenght) {
     BlockBean destination = PersistenceFactory.getService().getBlockByTileId(route.getToTileId());
+    if (!hasRequiredSensors(destination, route.getToTileId()) || !isDestinationFeedbackClear(destination)) {
+      return false;
+    }
     int blockLenght;
     if (destination.getBlockLength() != null) {
       blockLenght = destination.getBlockLength();
     } else {
       blockLenght = 0;
     }
-
-    boolean plusFree = isSensorFree(destination.getPlusSensorId());
-    boolean minFree = isSensorFree(destination.getMinSensorId());
 
     boolean allowedBlock = isAllowed(destination.isAllowCommuterOnly(), destination.isAllowNonCommuterOnly(), commuter);
     boolean allowedRoute = isAllowed(route.isAllowCommuterOnly(), route.isAllowNonCommuterOnly(), commuter);
@@ -323,7 +345,7 @@ class RouteManager {
       trainFitInBlock = true;
     }
 
-    return plusFree && minFree && allowedBlock && allowedRoute && trainFitInBlock && nextRouteNotOverlapped(route);
+    return allowedBlock && allowedRoute && trainFitInBlock && nextRouteNotOverlapped(route);
   }
 
   RouteBean selectRandomRoute(List<RouteBean> candidates) {
@@ -352,6 +374,9 @@ class RouteManager {
   RouteBean findNextRoute() {
     Logger.trace("Search a free next route for {}...", dispatcher.getLocomotiveBean().getName());
     BlockBean departureBlock = dispatcher.getDestinationBlock();
+    if (!hasRequiredSensors(departureBlock, departureBlock == null ? "current destination" : departureBlock.getId())) {
+      return null;
+    }
     LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
     LocomotiveBean.Direction nextLogicalDirection = locomotive.getDirection();
     boolean commuter = locomotive.isCommuter();
@@ -449,7 +474,8 @@ class RouteManager {
   }
 
   /**
-   * Owns a route lock until the preparing state accepts it or cancels it. In either case the state consumes the reservation exactly once.
+   * Owns a route lock until the preparing state accepts it or cancels it.
+   * In either case the state consumes the reservation exactly once.
    */
   final class Reservation {
 
@@ -479,6 +505,9 @@ class RouteManager {
           return false;
         }
         if (reversal != null) {
+          if (!routeHasRequiredSensors(reservedRoute, persistence)) {
+            return false;
+          }
           dispatcher.changeLocomotiveDirection(reversal);
           pause(250);
         }
@@ -507,11 +536,13 @@ class RouteManager {
       BlockBean destination = persistence.getBlockByTileId(reservedRoute.getToTileId());
       BlockBean departure = persistence.getBlockByTileId(reservedRoute.getFromTileId());
       LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
-      if (departure == null || destination == null || locomotive == null
+      if (locomotive == null
+              || !hasRequiredSensors(departure, reservedRoute.getFromTileId())
+              || !hasRequiredSensors(destination, reservedRoute.getToTileId())
               || !Objects.equals(locomotive.getId(), departure.getLocomotiveId())
               || destination.getBlockState() != BlockBean.BlockState.FREE
               || destination.getLocomotiveId() != null
-              || !isSensorFree(destination.getPlusSensorId()) || !isSensorFree(destination.getMinSensorId())) {
+              || !isDestinationFeedbackClear(destination)) {
         return false;
       }
 

@@ -78,6 +78,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
    * @param callback
    */
   public void subscribe(Integer sensorId, SensorEventCallback callback) {
+    if (sensorId == null) {
+      return;
+    }
     subscribers.computeIfAbsent(sensorId, k -> new CopyOnWriteArrayList<>()).add(callback);
 
     if (Logger.isTraceEnabled() && callback instanceof Dispatcher d) {
@@ -94,7 +97,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   public void subscribeWithoutCallback(Integer sensorId) {
-    subscribersWithoutCallback.add(sensorId);
+    if (sensorId != null) {
+      subscribersWithoutCallback.add(sensorId);
+    }
   }
 
   Map<Integer, List<SensorEventCallback>> getSubscribers() {
@@ -121,6 +126,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
    * @param callback
    */
   public void unsubscribe(Integer sensorId, SensorEventCallback callback) {
+    if (sensorId == null) {
+      return;
+    }
     List<SensorEventCallback> callbacks = subscribers.get(sensorId);
     if (callbacks != null) {
       callbacks.remove(callback);
@@ -149,16 +157,12 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   public boolean isSensorRegisteredWithCallback(Integer sensorId) {
-    if (subscribers.containsKey(sensorId)) {
-      List<SensorEventCallback> callbacks = subscribers.get(sensorId);
-      return !callbacks.isEmpty();
-    } else {
-      return false;
-    }
+    List<SensorEventCallback> callbacks = sensorId == null ? null : subscribers.get(sensorId);
+    return callbacks != null && !callbacks.isEmpty();
   }
 
   public boolean isSensorRegisteredWithoutCallback(Integer sensorId) {
-    return subscribersWithoutCallback.contains(sensorId);
+    return sensorId != null && subscribersWithoutCallback.contains(sensorId);
   }
 
   void suspendForConnectionLoss() {
@@ -196,7 +200,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       if (stopRequested || !connectionAvailable) {
         break;
       }
-      JCS.getJcsCommandStation().getSensorStatus(sb);
+      if (sb.getId() != null) {
+        JCS.getJcsCommandStation().getSensorStatus(sb);
+      }
     }
     Logger.tag(TAG).debug("Refreshed " + sensors.size() + " sensor values");
   }
@@ -211,22 +217,24 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
       if (stopRequested) {
         break;
       }
-      sensorBeans.put(sb.getId(), sb);
-      sensorStates.put(sb.getId(), sb.isActive());
+      if (sb.getId() != null) {
+        sensorBeans.put(sb.getId(), sb);
+        sensorStates.put(sb.getId(), sb.isActive());
+      }
     }
     Logger.trace("Registered " + sensorBeans.size() + " sensors");
   }
 
   void handleGhost(SensorEvent event) {
-    //Logger.trace("Check for possible Ghost! @ Sensor: " + event.getSensorId() + " Active: " + event.isActive());
+    Integer sensorId = event.getSensorId();
+    if (sensorId == null || !event.isActive()) {
+      return;
+    }
 
     List<BlockBean> blocks = PersistenceFactory.getService().getBlocks();
-    Integer sensorId = event.getSensorId();
-    //this can be faster... ignore in case a block is set to not used...
     for (BlockBean block : blocks) {
-      if ((block.getMinSensorId().equals(sensorId) || block.getPlusSensorId().equals(sensorId)) && block.getLocomotiveId() == null) {
-        Tile tile = TileCache.findTile(block.getTileId());
-        if (event.getSensorBean().isActive() && block.getBlockState() != BlockBean.BlockState.GHOST && block.getBlockState() != BlockBean.BlockState.OUT_OF_ORDER) {
+      if ((sensorId.equals(block.getMinSensorId()) || sensorId.equals(block.getPlusSensorId())) && block.getLocomotiveId() == null) {
+        if (block.getBlockState() != BlockBean.BlockState.GHOST && block.getBlockState() != BlockBean.BlockState.OUT_OF_ORDER) {
           block.setBlockState(BlockBean.BlockState.GHOST);
 
           RailController controller = RailController.getInstance();
@@ -234,6 +242,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
           //Switch power OFF!
           JCS.getJcsCommandStation().switchPower(false);
 
+          Tile tile = TileCache.findTile(block.getTileId());
           if (tile != null) {
             tile.setBlockState(BlockBean.BlockState.GHOST);
           } else {
@@ -254,7 +263,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   void handleSensorEvent(SensorEvent event) {
-    if (!connectionAvailable) {
+    if (!connectionAvailable || event == null || event.getSensorBean() == null) {
       return;
     }
     Integer sensorId = event.getSensorId();
@@ -300,7 +309,7 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
    */
   @Override
   public void onSensorChange(SensorEvent sensorEvent) {
-    if (!stopRequested && connectionAvailable) {
+    if (sensorEvent != null && !stopRequested && connectionAvailable) {
       this.eventQueue.offer(sensorEvent);
     }
   }
@@ -322,8 +331,8 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     Logger.trace("SensorMonitor is watching " + sensorBeans.size());
 
     running = !stopRequested;
-    while (running && !stopRequested) {
-      try {
+    try {
+      while (running && !stopRequested) {
         if (refreshRequested && connectionAvailable) {
           refreshRequested = false;
           refreshAllSensorValues();
@@ -332,19 +341,19 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
         if (event != null) {
           handleSensorEvent(event);
         }
-      } catch (InterruptedException ex) {
-        Logger.trace("Interrupted");
-        Thread.currentThread().interrupt();
-        break;
       }
+    } catch (InterruptedException ex) {
+      Logger.trace("Interrupted");
+      Thread.currentThread().interrupt();
+    } finally {
+      running = false;
+      subscribers.clear();
+      subscribersWithoutCallback.clear();
+      sensorBeans.clear();
+      sensorStates.clear();
+      JCS.getJcsCommandStation().removeAllSensorEventsListener(this);
+      Logger.tag(TAG).trace("SensorMonitor Finished.");
     }
-
-    subscribers.clear();
-    subscribersWithoutCallback.clear();
-    sensorBeans.clear();
-    sensorStates.clear();
-    JCS.getJcsCommandStation().removeAllSensorEventsListener(this);
-    Logger.tag(TAG).trace("SensorMonitor Finished.");
   }
 
 }

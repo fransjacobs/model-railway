@@ -26,6 +26,7 @@ import jcs.entities.BlockBean.BlockState;
 import jcs.entities.LocomotiveBean;
 import jcs.entities.RouteBean;
 import jcs.entities.RouteElementBean;
+import jcs.entities.SensorBean;
 import jcs.entities.TileBean;
 import jcs.persistence.PersistenceService;
 import static org.junit.jupiter.api.Assertions.*;
@@ -49,10 +50,14 @@ class RouteReservationTest {
   private final BlockBean to = block("to", BlockState.FREE, null);
 
   @BeforeEach
-  public void setUp() {
+  void setUp() {
     locomotive.setId(42L);
     from.setLocomotive(locomotive);
     from.setLogicalDirection(LocomotiveBean.Direction.FORWARDS.getDirection());
+    from.setPlusSensorBean(sensor(0));
+    from.setMinSensorBean(sensor(1));
+    to.setPlusSensorBean(sensor(2));
+    to.setMinSensorBean(sensor(3));
     turnout.setId("w-1");
     turnout.setAddress(1);
     TileBean tile = new TileBean();
@@ -64,6 +69,7 @@ class RouteReservationTest {
 
     when(dispatcher.getName()).thenReturn("TEST-LOCO");
     when(dispatcher.getLocomotiveBean()).thenReturn(locomotive);
+    when(dispatcher.getSensorMonitor()).thenReturn(new SensorMonitor());
     when(persistence.getBlockByTileId("from")).thenReturn(from);
     when(persistence.getBlockByTileId("to")).thenReturn(to);
     when(persistence.persistRouteOnly(route)).thenAnswer(invocation -> {
@@ -239,5 +245,11 @@ class RouteReservationTest {
     block.setBlockState(state);
     block.setArrivalSuffix(arrivalSuffix);
     return block;
+  }
+
+  private static SensorBean sensor(int id) {
+    SensorBean sensor = new SensorBean();
+    sensor.setId(id);
+    return sensor;
   }
 }

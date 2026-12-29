@@ -16,7 +16,6 @@
 package jcs.commandStation.automation;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -84,7 +83,7 @@ public final class RailController {
 
   private final CommandExecuter commandExecuter;
 
-  private final Map<String, Dispatcher> dispatchers;
+  private final Map<Long, Dispatcher> dispatchers; // Keyed by the persisted locomotive ID.
 
   private static final Semaphore semaphore = new Semaphore(1);
 
@@ -397,52 +396,31 @@ public final class RailController {
     fireStatusListeners(STOPPED);
   }
 
-  void addDispatcher(LocomotiveBean locomotiveBean) {
-    Dispatcher dispatcher = createDispatcher(locomotiveBean);
-    dispatcher.enable();
-    dispatchers.put(locomotiveBean.getName(), dispatcher);
+  synchronized void addDispatcher(LocomotiveBean locomotiveBean) {
+    if (isOnTrack(locomotiveBean)) {
+      registerDispatcher(locomotiveBean);
+    }
   }
 
-  Dispatcher createDispatcher(LocomotiveBean locomotiveBean) {
-    Dispatcher dispatcher = null;
-    //check if the locomotive is on track
-    if (isOnTrack(locomotiveBean)) {
-      if (dispatchers.containsKey(locomotiveBean.getName())) {
-        dispatcher = dispatchers.get(locomotiveBean.getName());
-        Logger.tag(TAG).debug("Reusing dispatcher " + locomotiveBean.getName());
-      } else {
-        dispatcher = new Dispatcher(this, locomotiveBean);
-        Logger.tag(TAG).debug("Created dispatcher " + locomotiveBean.getName());
-      }
-    }
+  private Dispatcher registerDispatcher(LocomotiveBean locomotive) {
+    Dispatcher dispatcher = dispatchers.computeIfAbsent(locomotive.getId(), id -> new Dispatcher(this, locomotive));
+    dispatcher.enable();
     return dispatcher;
   }
 
-  public void prepareAllDispatchers() {
+  public synchronized void prepareAllDispatchers() {
     Logger.trace("Preparing Dispatchers for all on track locomotives...");
 
     if (commandStationBean == null) {
       commandStationBean = JCS.getJcsCommandStation().getCommandStationBean();
     }
 
-    List<LocomotiveBean> locs = getOnTrackLocomotives();
-
-    Map<String, Dispatcher> snapshot = new HashMap<>(dispatchers);
-    dispatchers.clear();
-
-    for (LocomotiveBean loc : locs) {
-      Dispatcher dispatcher;
-      if (snapshot.containsKey(loc.getName())) {
-        dispatcher = snapshot.get(loc.getName());
-        dispatcher.enable();
-        dispatchers.put(loc.getName(), dispatcher);
-        Logger.trace("Re use dispatcher " + loc.getName() + "...");
-      } else {
-        dispatcher = createDispatcher(loc);
-        dispatcher.enable();
-        dispatchers.put(loc.getName(), dispatcher);
-      }
+    Set<Long> onTrackIds = new HashSet<>();
+    for (LocomotiveBean locomotive : getOnTrackLocomotives()) {
+      registerDispatcher(locomotive);
+      onTrackIds.add(locomotive.getId());
     }
+    dispatchers.keySet().retainAll(onTrackIds);
   }
 
   public void enableAutomode(boolean flag) {
@@ -504,12 +482,8 @@ public final class RailController {
   }
 
   public boolean isRunning(LocomotiveBean locomotive) {
-    if (dispatchers.containsKey(locomotive.getName())) {
-      Dispatcher dispatcher = dispatchers.get(locomotive.getName());
-      return dispatcher.isLocomotiveStarted();
-    } else {
-      return false;
-    }
+    Dispatcher dispatcher = getDispatcher(locomotive);
+    return dispatcher != null && dispatcher.isLocomotiveStarted();
   }
 
   boolean isAnyDispatcherRunning() {
@@ -535,20 +509,18 @@ public final class RailController {
     return runningCount;
   }
 
-  void removeDispatcher(LocomotiveBean locomotiveBean) {
-    if (isRunning(locomotiveBean)) {
+  synchronized void removeDispatcher(LocomotiveBean locomotiveBean) {
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher == null) {
+      return;
+    }
+    if (dispatcher.isLocomotiveStarted()) {
       Logger.tag(TAG).warn("Stop the dispatcher before removing it");
       return;
     }
-    if (dispatchers.containsKey(locomotiveBean.getName())) {
-      Dispatcher dispatcher = dispatchers.remove(locomotiveBean.getName());
-      Logger.tag(TAG).trace("removing Dispatcher for locomotive " + locomotiveBean.getName());
-      if (dispatcher.isLocomotiveStarted()) {
-        Logger.tag(TAG).trace("Stopping Automode for " + locomotiveBean.getName() + "...");
-        dispatcher.stopLocomotive();
-      }
-
+    if (dispatchers.remove(locomotiveBean.getId(), dispatcher)) {
       dispatcher.removeAllStateEventListeners();
+      Logger.tag(TAG).trace("Removed dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
@@ -576,36 +548,21 @@ public final class RailController {
     if (!isAutoModeActive() || STOPPING.equals(this.status)) {
       return;
     }
-    Logger.trace("Starting locomotive {} force {} ...", locomotiveBean.getName(), status);
-    String key = locomotiveBean.getName();
-
-    boolean force = "true".equals(status);
-
-    Dispatcher dispatcher;
-    if (dispatchers.containsKey(key)) {
-      dispatcher = dispatchers.get(key);
-      //Logger.trace("Dispatcher " + key + " exists");
-    } else {
-      dispatcher = createDispatcher(locomotiveBean);
-      Logger.trace("Dispatcher " + key + " created");
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher == null && isOnTrack(locomotiveBean)) {
+      dispatcher = registerDispatcher(locomotiveBean);
     }
-
-    if (!dispatcher.isLocomotiveStarted()) {
-      Logger.trace("Starting dispatcher thread for " + key + " ...");
-      dispatcher.startLocomotive(force);
+    if (dispatcher != null && !dispatcher.isLocomotiveStarted()) {
+      Logger.tag(TAG).debug("Starting dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
+      dispatcher.startLocomotive("true".equals(status));
     }
-
-    Logger.tag(TAG).debug("Started locomotive " + key);
   }
 
   synchronized void stopDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Stopping locomotive " + locomotiveBean.getName() + " ...");
-    String key = locomotiveBean.getName();
-
-    Dispatcher dispatcher = dispatchers.get(key);
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
     if (dispatcher != null && dispatcher.isLocomotiveStarted()) {
       dispatcher.stopLocomotive();
-      Logger.tag(TAG).debug("Stopped locomotive " + key);
+      Logger.tag(TAG).debug("Requested stop for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
@@ -617,15 +574,12 @@ public final class RailController {
   }
 
   public void resetDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Resetting dispatcher for " + locomotiveBean.getName() + "...");
-    Dispatcher dispatcher;
-    String key = locomotiveBean.getName();
-    if (dispatchers.containsKey(key)) {
-      dispatcher = dispatchers.get(key);
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher != null) {
       dispatcher.reset();
-      Logger.tag(TAG).debug("Dispatcher " + locomotiveBean.getName() + " has been reset");
-    } else {
-      Logger.tag(TAG).warn("Dispatcher for " + locomotiveBean.getName() + " is not found!");
+      Logger.tag(TAG).debug("Reset dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
+    } else if (locomotiveBean != null) {
+      Logger.tag(TAG).warn("No dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
@@ -713,31 +667,27 @@ public final class RailController {
   }
 
   public Dispatcher getDispatcher(LocomotiveBean locomotiveBean) {
-    String key = locomotiveBean.getName();
-    return dispatchers.get(key);
+    Long id = locomotiveBean == null ? null : locomotiveBean.getId();
+    return id == null ? null : getLocomotiveDispatcher(id);
   }
 
+  /** Resolve the UID reported by the active command station. */
   public Dispatcher getDispatcher(int locUid) {
-    LocomotiveBean locomotiveBean = PersistenceFactory.getService().getLocomotive(locUid, commandStationBean.getId());
-    return getDispatcher(locomotiveBean);
+    CommandStationBean station = commandStationBean;
+    if (station == null) {
+      station = PersistenceFactory.getService().getDefaultCommandStation();
+    }
+    return station == null ? null : getDispatcher(PersistenceFactory.getService().getLocomotive(locUid, station.getId()));
   }
 
+  /** Look up a dispatcher by the JCS locomotive ID. */
   public Dispatcher getLocomotiveDispatcher(long locId) {
-    if (commandStationBean == null) {
-      commandStationBean = PersistenceFactory.getService().getDefaultCommandStation();
-    }
-    LocomotiveBean locomotiveBean = PersistenceFactory.getService().getLocomotive((int) locId, commandStationBean.getId());
-    return getDispatcher(locomotiveBean);
+    return dispatchers.get(locId);
   }
 
   public boolean isOnTrack(LocomotiveBean locomotiveBean) {
-    List<LocomotiveBean> onTrackLocomotives = getOnTrackLocomotives();
-    for (LocomotiveBean locomotive : onTrackLocomotives) {
-      if (locomotiveBean.getId().equals(locomotive.getId())) {
-        return true;
-      }
-    }
-    return false;
+    return locomotiveBean != null && locomotiveBean.getId() != null
+            && PersistenceFactory.getService().isOnTrack(locomotiveBean);
   }
 
   public List<LocomotiveBean> getOnTrackLocomotives() {
