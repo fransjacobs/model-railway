@@ -16,6 +16,7 @@
 package jcs.commandStation.automation;
 
 import java.awt.Color;
+import java.util.concurrent.CompletableFuture;
 import static jcs.commandStation.automation.AbstractState.State.PREPROUTE;
 import static jcs.commandStation.automation.RailController.TAG;
 import jcs.entities.BlockBean;
@@ -29,9 +30,8 @@ import org.tinylog.Logger;
  */
 class PrepareRouteState extends AbstractState {
 
+  private final CompletableFuture<RouteManager.Reservation> reservationResult = new CompletableFuture<>();
   private volatile boolean canDepart;
-  private volatile boolean routeReservationCompleted;
-  private volatile boolean routeReserved;
   private boolean routeReservationStarted;
 
   PrepareRouteState() {
@@ -73,7 +73,11 @@ class PrepareRouteState extends AbstractState {
 
   @Override
   AbstractState execute() {
-    if (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive()) {
+    boolean stopping = dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive();
+    if (stopping) {
+      if (routeReservationStarted && !reservationResult.isDone()) {
+        return this; // Let the reservation worker finish cancelling before going idle.
+      }
       return new IdleState();
     }
 
@@ -91,19 +95,19 @@ class PrepareRouteState extends AbstractState {
 
       routeReservationStarted = true;
 
-      dispatcher.getRouteManager().searchAndReserveRouteAsync(reserved -> {
-        routeReserved = reserved;
-        routeReservationCompleted = true;
+      dispatcher.getRouteManager().searchAndReserveRouteAsync(reservation -> {
+        reservationResult.complete(reservation);
         dispatcher.wakeup();
       });
       return this;
     }
 
-    if (!routeReservationCompleted) {
+    if (!reservationResult.isDone()) {
       return this;
     }
 
-    if (routeReserved) {
+    RouteManager.Reservation reservation = reservationResult.getNow(null);
+    if (reservation != null && reservation.accept()) {
       dispatcher.getRouteManager().showRoute(dispatcher.getRouteBean(), Color.magenta);
       dispatcher.handleSignal(state);
 
@@ -116,6 +120,11 @@ class PrepareRouteState extends AbstractState {
 
   @Override
   void onExit() {
+    reservationResult.thenAccept(reservation -> {
+      if (reservation != null) {
+        reservation.cancel();
+      }
+    });
   }
 
   @Override

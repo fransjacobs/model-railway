@@ -16,6 +16,7 @@
 package jcs.commandStation.automation;
 
 import java.awt.Color;
+import java.util.concurrent.CompletableFuture;
 import static jcs.commandStation.automation.AbstractState.State.PREPNEXTROUTE;
 import static jcs.commandStation.automation.RailController.TAG;
 import jcs.commandStation.events.SensorEvent;
@@ -32,11 +33,10 @@ import org.tinylog.Logger;
  */
 class PrepareNextRouteState extends AbstractState implements SensorEventCallback {
 
+  private final CompletableFuture<RouteManager.Reservation> reservationResult = new CompletableFuture<>();
   private volatile Integer inSensorId;
   private volatile boolean nextRouteFound;
   private volatile boolean inSensorTriggered = false;
-  private volatile boolean reservationCompleted;
-  private volatile boolean nextRouteAvailable;
   private boolean reservationStarted;
   private boolean speedReduced;
   private int speedBeforeRoutePreparation;
@@ -91,7 +91,7 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
     nextRouteFound = candidateRoute != null;
     if (!nextRouteFound) {
       // There is no candidate to reserve. Continue into braking immediately.
-      reservationCompleted = true;
+      reservationResult.complete(null);
       return;
     }
 
@@ -112,38 +112,17 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
     }
   }
 
-  private void rollbackNextRoute() {
-    RouteBean nextRoute = dispatcher.getNextRouteBean();
-    if (nextRoute != null) {
-      //Rollback changes due to stop request
-      nextRoute.setLocked(false);
-      String nextDestinationTileId = nextRoute.getToTileId();
-      BlockBean nextDestinationBlock = PersistenceFactory.getService().getBlockByTileId(nextDestinationTileId);
-      nextDestinationBlock.setBlockState(BlockBean.BlockState.FREE);
-      nextDestinationBlock.setArrivalSuffix(null);
-      nextDestinationBlock.setLocomotive(null);
-      PersistenceFactory.getService().persist(nextRoute);
-      PersistenceFactory.getService().persist(nextDestinationBlock);
-      dispatcher.showBlockState(nextDestinationBlock);
-      dispatcher.resetRoute(nextRoute);
-      dispatcher.setNextRouteBean(null);
-      Logger.trace("Rolled back next route for " + dispatcher.getName());
-    }
-  }
-
   @Override
   AbstractState execute() {
     BlockBean destinationBlock = dispatcher.getDestinationBlock();
 
     if (nextRouteFound && !reservationStarted) {
       if (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive()) {
-        reservationCompleted = true;
-        nextRouteAvailable = false;
+        reservationResult.complete(null);
       } else {
         reservationStarted = true;
-        dispatcher.getRouteManager().validateAndReserveNextRouteAsync(candidateRoute, success -> {
-          nextRouteAvailable = success;
-          reservationCompleted = true;
+        dispatcher.getRouteManager().validateAndReserveNextRouteAsync(candidateRoute, reservation -> {
+          reservationResult.complete(reservation);
           dispatcher.wakeup();
         });
 
@@ -154,15 +133,12 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
       }
     }
 
-    if (!reservationCompleted) {
+    if (!reservationResult.isDone()) {
       return this;
     }
 
-    if (nextRouteAvailable && (dispatcher.getStateMachine().isRequestStop() || !dispatcher.getRailController().isAutoModeActive())) {
-
-      rollbackNextRoute();
-      nextRouteAvailable = false;
-    }
+    RouteManager.Reservation reservation = reservationResult.getNow(null);
+    boolean nextRouteAvailable = reservation != null && reservation.accept();
 
     dispatcher.handleSignal(state);
 
@@ -192,6 +168,11 @@ class PrepareNextRouteState extends AbstractState implements SensorEventCallback
 
   @Override
   void onExit() {
+    reservationResult.thenAccept(reservation -> {
+      if (reservation != null) {
+        reservation.cancel();
+      }
+    });
     dispatcher.getSensorMonitor().unsubscribe(inSensorId, this);
   }
 
