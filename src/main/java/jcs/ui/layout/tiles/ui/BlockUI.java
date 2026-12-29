@@ -60,6 +60,20 @@ public class BlockUI extends TileUI implements MouseListener, MouseMotionListene
     return new BlockUI();
   }
 
+  @Override
+  public void installUI(JComponent c) {
+    super.installUI(c);
+    c.addMouseListener(this);
+    c.addMouseMotionListener(this);
+  }
+
+  @Override
+  public void uninstallUI(JComponent c) {
+    c.removeMouseListener(this);
+    c.removeMouseMotionListener(this);
+    super.uninstallUI(c);
+  }
+
   protected Color getBlockStateColor(BlockBean.BlockState blockState) {
     return switch (blockState) {
       case GHOST ->

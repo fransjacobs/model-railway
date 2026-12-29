@@ -574,6 +574,7 @@ public final class RailController {
     }
   }
 
+  /** Clear route and block state while preserving track power. */
   synchronized void resetStates() {
     Logger.tag(TAG).trace("Resetting RailController...");
     if (!suspendedForConnectionLoss && (sensorMonitor != null || isAnyDispatcherRunning())) {
@@ -649,7 +650,6 @@ public final class RailController {
       PersistenceFactory.getService().persist(tile.getBlockBean());
     }
 
-    JCS.getJcsCommandStation().switchPower(true);
     Logger.tag(TAG).debug("Occupied blocks: " + occupiedBlockCounter + " Free blocks " + freeBlockCounter + " of total " + blocks.size() + " blocks");
   }
 
