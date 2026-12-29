@@ -55,33 +55,7 @@ public class TileBeanTablePanel extends JPanel {
   private void init() {
     tileBeanTable.setDragEnabled(true);
 
-    tileBeanTable.setTransferHandler(new TransferHandler() {
-      private static final long serialVersionUID = -7249852729273226500L;
-
-      @Override
-      public int getSourceActions(JComponent c) {
-        // We specify that the data can be COPIED.
-        return COPY;
-      }
-
-      @Override
-      protected Transferable createTransferable(JComponent c) {
-        JTable table = (JTable) c;
-        int selectedRow = table.getSelectedRow();
-        if (selectedRow < 0) {
-          return null; // No selection, so nothing to transfer.
-        }
-
-        TileBeanTableModel model = (TileBeanTableModel) tileBeanTable.getModel();
-
-        TileBean tb = model.getTileBean(selectedRow);
-
-        setDragImage(tb.getTileIcon().getImage());
-        
-        Logger.trace("TileBean: " + tb.getName());
-        return new TileBeanTablePanel.TileBeanTransferable(tb);
-      }
-    });
+    tileBeanTable.setTransferHandler(new TileBeanTransferHandler());
 
     this.tileTableModel.refresh();
   }
@@ -145,18 +119,46 @@ public class TileBeanTablePanel extends JPanel {
   }// </editor-fold>//GEN-END:initComponents
 
   private void tileBeanTableMouseReleased(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tileBeanTableMouseReleased
-    int row = tileBeanTable.getSelectedRow();
-
-    TileBean tileBean = tileTableModel.getBeanAt(row);
-    if (row >= 0 && tileBean != null) {
+    TileBean tileBean = getSelectedTile(tileBeanTable);
+    if (tileBean != null) {
       Logger.trace("Selected " + tileBean.getName() + " " + evt.getClickCount());
-
     }
   }//GEN-LAST:event_tileBeanTableMouseReleased
 
   private java.awt.Frame getParentFrame() {
     JFrame frame = (JFrame) SwingUtilities.getRoot(this);
     return frame;
+  }
+
+  private static TileBean getSelectedTile(JTable table) {
+    int selectedRow = table.getSelectedRow();
+    if (selectedRow < 0) {
+      return null;
+    }
+    TileBeanTableModel model = (TileBeanTableModel) table.getModel();
+    return model.getTileBean(table.convertRowIndexToModel(selectedRow));
+  }
+
+  static final class TileBeanTransferHandler extends TransferHandler {
+
+    private static final long serialVersionUID = -7249852729273226500L;
+
+    @Override
+    public int getSourceActions(JComponent c) {
+      return COPY;
+    }
+
+    @Override
+    protected Transferable createTransferable(JComponent c) {
+      TileBean tileBean = getSelectedTile((JTable) c);
+      if (tileBean == null) {
+        return null;
+      }
+
+      setDragImage(tileBean.getTileIcon().getImage());
+      Logger.trace("TileBean: " + tileBean.getName());
+      return new TileBeanTransferable(tileBean);
+    }
   }
 
   static class TileBeanTransferable implements Transferable {
