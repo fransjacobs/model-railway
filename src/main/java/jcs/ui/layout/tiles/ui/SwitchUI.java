@@ -202,9 +202,16 @@ public class SwitchUI extends TileUI implements MouseListener, MouseMotionListen
     Tile tile = (Tile) e.getSource();
     String toolTipText = tile.getId();
     if (tile.getAccessoryBean() != null) {
-      toolTipText = toolTipText + "; Id: " + tile.getAccessoryBean().getId();
+      StringBuilder sb = new StringBuilder();
+      sb.append(toolTipText);
+      sb.append("; Id: ");
+      sb.append(tile.getAccessoryBean().getId());
+      sb.append("; ");
+      sb.append(tile.getAccessoryBean().getName());
+      toolTipText = sb.toString();
     }
     tile.setToolTipText(toolTipText);
+
     redispatchToParent(e);
   }
 

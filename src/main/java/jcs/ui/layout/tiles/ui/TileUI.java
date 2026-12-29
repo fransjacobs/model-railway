@@ -25,6 +25,7 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
+import java.util.Objects;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
 import javax.swing.plaf.ComponentUI;
@@ -165,7 +166,7 @@ public abstract class TileUI extends ComponentUI {
   }
 
   public void setTrackColor(Color trackColor) {
-    if (!java.util.Objects.equals(this.trackColor, trackColor)) {
+    if (!Objects.equals(this.trackColor, trackColor)) {
       this.trackColor = trackColor;
       markImageDirty();
     }
@@ -176,7 +177,7 @@ public abstract class TileUI extends ComponentUI {
   }
 
   public void setTrackRouteColor(Color trackRouteColor) {
-    if (!java.util.Objects.equals(this.trackRouteColor, trackRouteColor)) {
+    if (!Objects.equals(this.trackRouteColor, trackRouteColor)) {
       this.trackRouteColor = trackRouteColor;
       markImageDirty();
     }
@@ -357,7 +358,6 @@ public abstract class TileUI extends ComponentUI {
     }
 
     g.drawImage(tileImage, 0, 0, null);
-    //g.translate(-insets.left, -insets.top);
 
     if (Logger.isTraceEnabled() && 1 == 2) {
       Tile tile = (Tile) c;

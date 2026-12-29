@@ -43,6 +43,9 @@ class DepartingState extends AbstractState {
 
   @Override
   AbstractState execute() {
+    if (!isDepartureFeedbackKnown()) {
+      return this;
+    }
     LocomotiveBean locomotive = PersistenceFactory.getService().getLocomotive(dispatcher.getLocomotiveId());
 
     /*
@@ -69,6 +72,9 @@ class DepartingState extends AbstractState {
       }
     }
 
+    if (!isDepartureFeedbackKnown()) {
+      return this;
+    }
     BlockBean departureBlock = dispatcher.getDepartureBlock();
     BlockBean destinationBlock = dispatcher.getDestinationBlock();
     departureBlock.setBlockState(BlockBean.BlockState.OUTBOUND);
@@ -103,6 +109,12 @@ class DepartingState extends AbstractState {
             dispatcher.getName(), locomotive.getDirection(), dispatcher.getRouteBean().getId(), locomotive.getVelocity());
 
     return new RunningState();
+  }
+
+  private boolean isDepartureFeedbackKnown() {
+    RouteManager routes = dispatcher.getRouteManager();
+    var route = dispatcher.getRouteBean();
+    return route != null && routes.routeFeedbackIsKnown(route, PersistenceFactory.getService());
   }
 
   @Override

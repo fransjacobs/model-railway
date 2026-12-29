@@ -24,7 +24,6 @@ import jcs.commandStation.FeedbackController;
 import jcs.commandStation.automation.Dispatcher;
 import jcs.commandStation.automation.RailController;
 import jcs.commandStation.events.SensorEvent;
-import jcs.entities.CommandStationBean;
 import jcs.entities.LocomotiveBean;
 import jcs.entities.SensorBean;
 import jcs.persistence.PersistenceFactory;
@@ -46,13 +45,9 @@ public class DriveSimulator {
     if ("true".equals(System.getProperty("do.not.simulate.virtual.drive", "false"))) {
       return;
     }
-    //Check is the Dispatcher for the locomotive is running...
-    CommandStationBean commandStationBean = PersistenceFactory.getService().getDefaultCommandStation();
-    PersistenceFactory.getService().getLocomotive(locUid, commandStationBean.getId());
-
     Dispatcher dispatcher = RailController.getInstance().getDispatcher(locUid);
 
-    if (dispatcher.isLocomotiveStarted()) {
+    if (dispatcher != null && dispatcher.isLocomotiveStarted()) {
       Logger.trace("Try to simulate the next sensor of " + dispatcher.getName());
 
       Integer occupationSensorId = dispatcher.getOccupationSensorId();

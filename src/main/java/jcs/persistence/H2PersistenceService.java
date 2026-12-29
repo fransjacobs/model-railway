@@ -17,6 +17,7 @@ package jcs.persistence;
 
 import com.dieselpoint.norm.Database;
 import com.dieselpoint.norm.DbException;
+import com.dieselpoint.norm.Transaction;
 import java.awt.Image;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
@@ -158,6 +159,12 @@ public class H2PersistenceService implements PersistenceService {
     Object[] args = new Object[]{deviceId, contactId};
     SensorBean sensor = database.where("device_id=? and contact_id=?", args).first(SensorBean.class);
     return sensor;
+  }
+
+  @Override
+  public SensorBean getSensor(String commandStationId, Integer busNr, Integer deviceId, Integer contactId) {
+    return database.where("command_station_id=? and bus_nr=? and device_id=? and contact_id=?",
+            commandStationId, busNr, deviceId, contactId).first(SensorBean.class);
   }
 
   @Override
@@ -780,15 +787,58 @@ public class H2PersistenceService implements PersistenceService {
 
   @Override
   public synchronized void remove(TileBean tileBean) {
-    removeRouteByTileId(tileBean.getId());
+    String tileId = tileBean.getId();
+    List<RouteBean> routes;
+    BlockBean block;
+    int rows;
+    Transaction transaction = database.startTransaction();
+    // Norm's Transaction.close() commits. Roll back explicitly on any failure.
+    try {
+      routes = database.transaction(transaction).sql("""
+              select r.* from routes r
+              where r.from_tile_id = ? or r.to_tile_id = ?
+                 or exists (select 1 from route_elements e where e.route_id = r.id and e.tile_id = ?)
+              """, tileId, tileId, tileId).results(RouteBean.class);
+      for (RouteBean route : routes) {
+        database.transaction(transaction).sql("delete from route_elements where route_id = ?", route.getId()).execute();
+        database.transaction(transaction).delete(route);
+        route.setRouteElements(List.of());
+      }
 
-    if (tileBean.getBlockBean() != null) {
-      BlockBean bb = tileBean.getBlockBean();
-      remove(bb);
+      block = database.transaction(transaction).where("tile_id = ?", tileId).first(BlockBean.class);
+      if (block != null) {
+        database.transaction(transaction).sql("delete from station_blocks where block_id = ?", block.getId()).execute();
+        database.transaction(transaction).delete(block);
+      }
+      rows = database.transaction(transaction).delete(tileBean).getRowsAffected();
+    } catch (RuntimeException | Error failure) {
+      try {
+        transaction.rollback();
+      } catch (RuntimeException rollbackFailure) {
+        failure.addSuppressed(rollbackFailure);
+      }
+      throw failure;
     }
-    int rows = database.delete(tileBean).getRowsAffected();
-    Logger.trace(rows + " TileBean(s) deleted");
-    changeSupport.firePropertyChange("data.tile.deleted", tileBean, null);
+    transaction.commit();
+
+    for (RouteBean route : routes) {
+      notifyTileDeletion("data.route.deleted", route);
+    }
+    if (block != null) {
+      notifyTileDeletion("data.block.deleted", block);
+    }
+    if (rows > 0) {
+      Logger.trace("Deleted tile {} and {} affected routes", tileId, routes.size());
+      notifyTileDeletion("data.tile.deleted", tileBean);
+    }
+  }
+
+  private void notifyTileDeletion(String property, Object previous) {
+    try {
+      changeSupport.firePropertyChange(property, previous, null);
+    } catch (RuntimeException ex) {
+      Logger.error(ex, "Listener failed after committed tile deletion: {}", property);
+    }
   }
 
   @Override
@@ -943,31 +993,6 @@ public class H2PersistenceService implements PersistenceService {
     }
     changeSupport.firePropertyChange("data.route", prev, route);
     return route;
-  }
-
-  private void removeRouteElementsByRouteId(String routeId) {
-    database.sql("delete from route_elements where route_id =?", routeId).execute();
-  }
-
-  private void removeRouteByTileId(String tileId) {
-
-    List<String> routIds = new ArrayList<>();
-    List<RouteBean> fromRoutes = database.where("from_tile_id = ?", tileId).results(RouteBean.class);
-    for (RouteBean rb : fromRoutes) {
-      removeRouteElementsByRouteId(rb.getId());
-      routIds.add(rb.getId());
-    }
-    List<RouteBean> toRoutes = database.where("to_tile_id = ?", tileId).results(RouteBean.class);
-    for (RouteBean rb : toRoutes) {
-      removeRouteElementsByRouteId(rb.getId());
-      routIds.add(rb.getId());
-    }
-
-    for (String rid : routIds) {
-      RouteBean route = this.getRoute(rid);
-      database.sql("delete from routes where id =?", rid).execute();
-      changeSupport.firePropertyChange("data.route.deleted", route, null);
-    }
   }
 
   @Override

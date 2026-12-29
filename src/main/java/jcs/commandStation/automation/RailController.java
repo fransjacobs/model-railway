@@ -16,7 +16,6 @@
 package jcs.commandStation.automation;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -84,18 +83,18 @@ public final class RailController {
 
   private final CommandExecuter commandExecuter;
 
-  private final Map<String, Dispatcher> dispatchers;
+  private final Map<Long, Dispatcher> dispatchers; // Keyed by the persisted locomotive ID.
 
   private static final Semaphore semaphore = new Semaphore(1);
 
   private final List<RailControllerStatusListener> railwayStatusListeners;
 
-  final static long THREADSTART_TIMEOUT = 2000L;
-
   final static long ALL_DISPATCHER_STOPPING_TIMEOUT = 600000L;
 
   private volatile boolean automodeOn = false;
   private volatile boolean suspendedForConnectionLoss = false;
+  private boolean startPending;
+  private boolean reconnectPending;
 
   private volatile String status;
   private volatile boolean ghostRecovery;
@@ -173,86 +172,82 @@ public final class RailController {
     }
   }
 
-  boolean startAutoMode() {
+  synchronized boolean startAutoMode() {
     if (STOPPING.equals(status) || ghostRecovery) {
       return false;
     }
-    if (suspendedForConnectionLoss
-            || !JCS.getJcsCommandStation().isConnected()
-            || !JCS.getJcsCommandStation().isPowerOn()) {
+    var station = JCS.getJcsCommandStation();
+    if (suspendedForConnectionLoss || !station.isConnected() || !station.isPowerOn()) {
       Logger.tag(TAG).warn("Can't start Automode: command station is unavailable");
       fireStatusListeners(STOPPED);
       return false;
     }
-
-    commandStationBean = JCS.getJcsCommandStation().getCommandStationBean();
-    if (sensorMonitor != null && sensorMonitor.isRunning()) {
-      if (automodeOn) {
-        Logger.trace("Already running");
-        return true;
-      }
-
-      // The monitor remained alive while the command station was
-      // disconnected. Restart dispatchers only after an explicit user action.
-      automodeOn = true;
-      prepareAllDispatchers();
-      if (suspendedForConnectionLoss) {
-        return false;
-      }
-      Logger.tag(TAG).debug("Railway Controller Auto Drive resumed with " + dispatchers.size() + " Dispatchers");
-      fireStatusListeners(STARTED);
+    if (automodeOn || startPending) {
       return true;
     }
 
-    sensorMonitor = new SensorMonitor(threadGroup);
+    commandStationBean = station.getCommandStationBean();
+    if (sensorMonitor == null || !sensorMonitor.isAlive()) {
+      sensorMonitor = new SensorMonitor(threadGroup);
+      sensorMonitor.start();
+    }
+    startPending = true;
+    Logger.tag(TAG).info("Waiting for the initial feedback refresh before starting Automode");
+    fireStatusListeners(PENDING);
+    checkFeedbackReadiness();
+    return true;
+  }
 
-    long now = System.currentTimeMillis();
-    long start = now;
-    long timeout = now + THREADSTART_TIMEOUT;
+  synchronized void checkFeedbackReadiness() {
+    SensorMonitor monitor = sensorMonitor;
+    if (reconnectPending) {
+      if (monitor != null && !monitor.isInitialRefreshComplete()) {
+        return;
+      }
+      Set<Dispatcher> preserved = new HashSet<>(dispatchers.values());
+      for (Dispatcher dispatcher : preserved) {
+        RouteBean current = dispatcher.getRouteBean();
+        RouteBean next = dispatcher.getNextRouteBean();
+        RouteManager routes = dispatcher.getRouteManager();
+        if ((current != null && !routes.routeFeedbackIsKnown(current, PersistenceFactory.getService()))
+                || (next != null && !routes.routeFeedbackIsKnown(next, PersistenceFactory.getService()))) {
+          return;
+        }
+      }
+      reconnectPending = false;
+      suspendedForConnectionLoss = false;
+      for (Dispatcher dispatcher : preserved) {
+        dispatcher.resumeAfterConnectionRestored();
+      }
+      Logger.tag(TAG).info("Feedback restored: resumed {} preserved dispatchers", preserved.size());
+    }
 
-    sensorMonitor.start();
+    if (!startPending || suspendedForConnectionLoss || ghostRecovery) {
+      return;
+    }
+    var station = JCS.getJcsCommandStation();
+    if (monitor == null || !monitor.isAlive() || !station.isConnected()) {
+      startPending = false;
+      stopAutoMode();
+      return;
+    }
+    if (!monitor.isReadyForAutomode()) {
+      return;
+    }
+    if (!station.isPowerOn()) {
+      stopAutoMode();
+      return;
+    }
 
-    // On the first session restore the saved locomotive functions.
-    boolean restoreFunctionsEverySession = Boolean.parseBoolean("restore.functions.every.session");
-    if (!functionsRestored || restoreFunctionsEverySession) {
+    startPending = false;
+    if (!functionsRestored || Boolean.getBoolean("restore.functions.every.session")) {
       restoreLocomotiveDirectionAndFunctions();
       functionsRestored = true;
     }
-
-    boolean monitorStarted = sensorMonitor.isRunning();
-    while (!monitorStarted && now < timeout) {
-      monitorStarted = sensorMonitor.isRunning();
-      now = System.currentTimeMillis();
-    }
-
-    Logger.trace("SensorMonitor Initialized in " + (now - start) + " ms...");
-    // A connection loss might have happened during sensor initialization.
-    if (suspendedForConnectionLoss || !JCS.getJcsCommandStation().isConnected()) {
-      sensorMonitor.stopMonitor();
-      return false;
-    }
     automodeOn = true;
-
-    if (suspendedForConnectionLoss) {
-      sensorMonitor.stopMonitor();
-      return false;
-    }
-
-    // TODO: Do this every time the Automode is started or just once?
-    // restoreLocomotiveFunctions();
-    if (suspendedForConnectionLoss) {
-      return false;
-    }
     prepareAllDispatchers();
-    if (suspendedForConnectionLoss) {
-      // Emergency suspension has already been requested.
-      // Never advertise STARTED after the controller was lost.
-      return false;
-    }
-
-    Logger.tag(TAG).debug("Railway Controller Auto Drive initialized with " + dispatchers.size() + " Dispatchers");
+    Logger.tag(TAG).debug("Railway Controller initialized with {} dispatchers", dispatchers.size());
     fireStatusListeners(STARTED);
-    return automodeOn;
   }
 
   public boolean isAutoModeActive() {
@@ -291,14 +286,20 @@ public final class RailController {
    *
    * After reconnection, the preserved dispatchers resume only to finish their current routes. Automatic route selection stays off until explicitly enabled again.
    */
-  public void suspendForConnectionLoss() {
-    if (suspendedForConnectionLoss) {
+  public synchronized void suspendForConnectionLoss() {
+    if (suspendedForConnectionLoss && !reconnectPending) {
       return;
     }
     suspendedForConnectionLoss = true;
     ghostRecovery = false;
-    boolean wasAutomodeOn = automodeOn;
+    boolean wasAutomodeOn = automodeOn || startPending;
     automodeOn = false;
+    startPending = false;
+    reconnectPending = false;
+    SensorMonitor monitor = sensorMonitor;
+    if (monitor != null) {
+      monitor.suspendForConnectionLoss();
+    }
 
     if (sensorMonitor == null && dispatchers.isEmpty() && !STARTED.equals(status)) {
       return;
@@ -313,11 +314,6 @@ public final class RailController {
       dispatcher.suspendForConnectionLoss();
     }
 
-    SensorMonitor monitor = sensorMonitor;
-    if (monitor != null) {
-      monitor.suspendForConnectionLoss();
-    }
-
     // Keep the dispatcher registrations and current routes. On reconnect the
     // runners can finish those routes, but automodeOn remains false.
     if (wasAutomodeOn) {
@@ -328,18 +324,16 @@ public final class RailController {
   /**
    * Resume sensor processing and the preserved dispatcher states.
    */
-  public void connectionRestored() {
+  public synchronized void connectionRestored() {
+    if (!suspendedForConnectionLoss || reconnectPending) {
+      return;
+    }
     SensorMonitor monitor = sensorMonitor;
     if (monitor != null) {
       monitor.resumeAfterConnectionRestored();
     }
-    if (suspendedForConnectionLoss) {
-      suspendedForConnectionLoss = false;
-      for (Dispatcher dispatcher : new HashSet<>(dispatchers.values())) {
-        dispatcher.resumeAfterConnectionRestored();
-      }
-      Logger.tag(TAG).info("Command station restored: resumed {} preserved dispatchers", dispatchers.size());
-    }
+    reconnectPending = true;
+    Logger.tag(TAG).info("Waiting for fresh feedback before resuming preserved routes");
   }
 
   // Called by the active monitor before issuing track STOP. No joins here.
@@ -360,11 +354,12 @@ public final class RailController {
     }
   }
 
-  void stopAutoMode() {
+  synchronized void stopAutoMode() {
     if (suspendedForConnectionLoss || STOPPING.equals(status)) {
       return;
     }
     automodeOn = false;
+    startPending = false;
     fireStatusListeners(STOPPING);
     for (Dispatcher d : new HashSet<>(dispatchers.values())) {
       if (d.isLocomotiveStarted()) {
@@ -381,9 +376,7 @@ public final class RailController {
     }
     SensorMonitor monitor = sensorMonitor;
     if (monitor != null) {
-      if (monitor.isRunning()) {
-        monitor.stopMonitor();
-      }
+      monitor.stopMonitor();
       if (monitor.isAlive()) {
         return; // Let the monitor finish on its own thread.
       }
@@ -397,52 +390,31 @@ public final class RailController {
     fireStatusListeners(STOPPED);
   }
 
-  void addDispatcher(LocomotiveBean locomotiveBean) {
-    Dispatcher dispatcher = createDispatcher(locomotiveBean);
-    dispatcher.enable();
-    dispatchers.put(locomotiveBean.getName(), dispatcher);
+  synchronized void addDispatcher(LocomotiveBean locomotiveBean) {
+    if (isOnTrack(locomotiveBean)) {
+      registerDispatcher(locomotiveBean);
+    }
   }
 
-  Dispatcher createDispatcher(LocomotiveBean locomotiveBean) {
-    Dispatcher dispatcher = null;
-    //check if the locomotive is on track
-    if (isOnTrack(locomotiveBean)) {
-      if (dispatchers.containsKey(locomotiveBean.getName())) {
-        dispatcher = dispatchers.get(locomotiveBean.getName());
-        Logger.tag(TAG).debug("Reusing dispatcher " + locomotiveBean.getName());
-      } else {
-        dispatcher = new Dispatcher(this, locomotiveBean);
-        Logger.tag(TAG).debug("Created dispatcher " + locomotiveBean.getName());
-      }
-    }
+  private Dispatcher registerDispatcher(LocomotiveBean locomotive) {
+    Dispatcher dispatcher = dispatchers.computeIfAbsent(locomotive.getId(), id -> new Dispatcher(this, locomotive));
+    dispatcher.enable();
     return dispatcher;
   }
 
-  public void prepareAllDispatchers() {
+  public synchronized void prepareAllDispatchers() {
     Logger.trace("Preparing Dispatchers for all on track locomotives...");
 
     if (commandStationBean == null) {
       commandStationBean = JCS.getJcsCommandStation().getCommandStationBean();
     }
 
-    List<LocomotiveBean> locs = getOnTrackLocomotives();
-
-    Map<String, Dispatcher> snapshot = new HashMap<>(dispatchers);
-    dispatchers.clear();
-
-    for (LocomotiveBean loc : locs) {
-      Dispatcher dispatcher;
-      if (snapshot.containsKey(loc.getName())) {
-        dispatcher = snapshot.get(loc.getName());
-        dispatcher.enable();
-        dispatchers.put(loc.getName(), dispatcher);
-        Logger.trace("Re use dispatcher " + loc.getName() + "...");
-      } else {
-        dispatcher = createDispatcher(loc);
-        dispatcher.enable();
-        dispatchers.put(loc.getName(), dispatcher);
-      }
+    Set<Long> onTrackIds = new HashSet<>();
+    for (LocomotiveBean locomotive : getOnTrackLocomotives()) {
+      registerDispatcher(locomotive);
+      onTrackIds.add(locomotive.getId());
     }
+    dispatchers.keySet().retainAll(onTrackIds);
   }
 
   public void enableAutomode(boolean flag) {
@@ -450,13 +422,10 @@ public final class RailController {
       if (STOPPING.equals(status) || ghostRecovery) {
         return;
       }
-      // Only an explicit user action AFTER the station is back can release
-      // the connection-loss suspension.
       if (!JCS.getJcsCommandStation().isConnected()) {
         Logger.tag(TAG).warn("Cannot enable Automode without command station");
         return;
       }
-      suspendedForConnectionLoss = false;
       enqueCommand(new RailControllerCommand(CMD_START));
     } else {
       enqueCommand(new RailControllerCommand(CMD_STOP));
@@ -504,12 +473,8 @@ public final class RailController {
   }
 
   public boolean isRunning(LocomotiveBean locomotive) {
-    if (dispatchers.containsKey(locomotive.getName())) {
-      Dispatcher dispatcher = dispatchers.get(locomotive.getName());
-      return dispatcher.isLocomotiveStarted();
-    } else {
-      return false;
-    }
+    Dispatcher dispatcher = getDispatcher(locomotive);
+    return dispatcher != null && dispatcher.isLocomotiveStarted();
   }
 
   boolean isAnyDispatcherRunning() {
@@ -535,20 +500,18 @@ public final class RailController {
     return runningCount;
   }
 
-  void removeDispatcher(LocomotiveBean locomotiveBean) {
-    if (isRunning(locomotiveBean)) {
+  synchronized void removeDispatcher(LocomotiveBean locomotiveBean) {
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher == null) {
+      return;
+    }
+    if (dispatcher.isLocomotiveStarted()) {
       Logger.tag(TAG).warn("Stop the dispatcher before removing it");
       return;
     }
-    if (dispatchers.containsKey(locomotiveBean.getName())) {
-      Dispatcher dispatcher = dispatchers.remove(locomotiveBean.getName());
-      Logger.tag(TAG).trace("removing Dispatcher for locomotive " + locomotiveBean.getName());
-      if (dispatcher.isLocomotiveStarted()) {
-        Logger.tag(TAG).trace("Stopping Automode for " + locomotiveBean.getName() + "...");
-        dispatcher.stopLocomotive();
-      }
-
+    if (dispatchers.remove(locomotiveBean.getId(), dispatcher)) {
       dispatcher.removeAllStateEventListeners();
+      Logger.tag(TAG).trace("Removed dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
@@ -576,36 +539,21 @@ public final class RailController {
     if (!isAutoModeActive() || STOPPING.equals(this.status)) {
       return;
     }
-    Logger.trace("Starting locomotive {} force {} ...", locomotiveBean.getName(), status);
-    String key = locomotiveBean.getName();
-
-    boolean force = "true".equals(status);
-
-    Dispatcher dispatcher;
-    if (dispatchers.containsKey(key)) {
-      dispatcher = dispatchers.get(key);
-      //Logger.trace("Dispatcher " + key + " exists");
-    } else {
-      dispatcher = createDispatcher(locomotiveBean);
-      Logger.trace("Dispatcher " + key + " created");
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher == null && isOnTrack(locomotiveBean)) {
+      dispatcher = registerDispatcher(locomotiveBean);
     }
-
-    if (!dispatcher.isLocomotiveStarted()) {
-      Logger.trace("Starting dispatcher thread for " + key + " ...");
-      dispatcher.startLocomotive(force);
+    if (dispatcher != null && !dispatcher.isLocomotiveStarted()) {
+      Logger.tag(TAG).debug("Starting dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
+      dispatcher.startLocomotive("true".equals(status));
     }
-
-    Logger.tag(TAG).debug("Started locomotive " + key);
   }
 
   synchronized void stopDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Stopping locomotive " + locomotiveBean.getName() + " ...");
-    String key = locomotiveBean.getName();
-
-    Dispatcher dispatcher = dispatchers.get(key);
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
     if (dispatcher != null && dispatcher.isLocomotiveStarted()) {
       dispatcher.stopLocomotive();
-      Logger.tag(TAG).debug("Stopped locomotive " + key);
+      Logger.tag(TAG).debug("Requested stop for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
@@ -617,18 +565,16 @@ public final class RailController {
   }
 
   public void resetDispatcher(LocomotiveBean locomotiveBean) {
-    Logger.trace("Resetting dispatcher for " + locomotiveBean.getName() + "...");
-    Dispatcher dispatcher;
-    String key = locomotiveBean.getName();
-    if (dispatchers.containsKey(key)) {
-      dispatcher = dispatchers.get(key);
+    Dispatcher dispatcher = getDispatcher(locomotiveBean);
+    if (dispatcher != null) {
       dispatcher.reset();
-      Logger.tag(TAG).debug("Dispatcher " + locomotiveBean.getName() + " has been reset");
-    } else {
-      Logger.tag(TAG).warn("Dispatcher for " + locomotiveBean.getName() + " is not found!");
+      Logger.tag(TAG).debug("Reset dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
+    } else if (locomotiveBean != null) {
+      Logger.tag(TAG).warn("No dispatcher for locomotive {} (id {})", locomotiveBean.getName(), locomotiveBean.getId());
     }
   }
 
+  /** Clear route and block state while preserving track power. */
   synchronized void resetStates() {
     Logger.tag(TAG).trace("Resetting RailController...");
     if (!suspendedForConnectionLoss && (sensorMonitor != null || isAnyDispatcherRunning())) {
@@ -704,7 +650,6 @@ public final class RailController {
       PersistenceFactory.getService().persist(tile.getBlockBean());
     }
 
-    JCS.getJcsCommandStation().switchPower(true);
     Logger.tag(TAG).debug("Occupied blocks: " + occupiedBlockCounter + " Free blocks " + freeBlockCounter + " of total " + blocks.size() + " blocks");
   }
 
@@ -713,31 +658,27 @@ public final class RailController {
   }
 
   public Dispatcher getDispatcher(LocomotiveBean locomotiveBean) {
-    String key = locomotiveBean.getName();
-    return dispatchers.get(key);
+    Long id = locomotiveBean == null ? null : locomotiveBean.getId();
+    return id == null ? null : getLocomotiveDispatcher(id);
   }
 
+  /** Resolve the UID reported by the active command station. */
   public Dispatcher getDispatcher(int locUid) {
-    LocomotiveBean locomotiveBean = PersistenceFactory.getService().getLocomotive(locUid, commandStationBean.getId());
-    return getDispatcher(locomotiveBean);
+    CommandStationBean station = commandStationBean;
+    if (station == null) {
+      station = PersistenceFactory.getService().getDefaultCommandStation();
+    }
+    return station == null ? null : getDispatcher(PersistenceFactory.getService().getLocomotive(locUid, station.getId()));
   }
 
+  /** Look up a dispatcher by the JCS locomotive ID. */
   public Dispatcher getLocomotiveDispatcher(long locId) {
-    if (commandStationBean == null) {
-      commandStationBean = PersistenceFactory.getService().getDefaultCommandStation();
-    }
-    LocomotiveBean locomotiveBean = PersistenceFactory.getService().getLocomotive((int) locId, commandStationBean.getId());
-    return getDispatcher(locomotiveBean);
+    return dispatchers.get(locId);
   }
 
   public boolean isOnTrack(LocomotiveBean locomotiveBean) {
-    List<LocomotiveBean> onTrackLocomotives = getOnTrackLocomotives();
-    for (LocomotiveBean locomotive : onTrackLocomotives) {
-      if (locomotiveBean.getId().equals(locomotive.getId())) {
-        return true;
-      }
-    }
-    return false;
+    return locomotiveBean != null && locomotiveBean.getId() != null
+            && PersistenceFactory.getService().isOnTrack(locomotiveBean);
   }
 
   public List<LocomotiveBean> getOnTrackLocomotives() {
@@ -844,6 +785,7 @@ public final class RailController {
           if (event != null) {
             executeCommand(event);
           }
+          checkFeedbackReadiness();
           checkAutoModeStopped();
         } catch (InterruptedException ex) {
           Logger.error(ex);

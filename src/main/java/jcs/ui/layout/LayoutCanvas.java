@@ -41,6 +41,7 @@ import javax.swing.ImageIcon;
 import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
@@ -109,6 +110,7 @@ public class LayoutCanvas extends JPanel {
   private Point mouseLocation = new Point();
 
   private final ExecutorService executor;
+  private boolean routingLayout;
 
   private Tile selectedTile;
 
@@ -630,21 +632,35 @@ public class LayoutCanvas extends JPanel {
   }
 
   void removeTile(Tile tile) {
-    LayoutScale scale = LayoutScale.getInstance();
-    int x = scale.toDisplay(tile.getCenterX());
-    int y = scale.toDisplay(tile.getCenterY());
-
-    if (getComponentAt(x, y) instanceof Tile toBeDeleted) {
-      if (toBeDeleted != null && toBeDeleted.getId().equals(tile.getId())) {
-        Logger.trace("Deleting Tile " + toBeDeleted.getId());
-        remove(toBeDeleted);
-        TileCache.deleteTile(toBeDeleted);
-
-        if (selectedTile.equals(tile)) {
-          repaint(selectedTile.getTileBounds());
-          selectedTile = null;
-        }
+    if (readonly || tile.getParent() != this) {
+      return;
+    }
+    if (routingLayout) {
+      // The route generator is still using the layout snapshot that includes this tile.
+      executor.execute(() -> SwingUtilities.invokeLater(() -> removeTile(tile)));
+      return;
+    }
+    try {
+      if (!TileCache.deleteTile(tile)) {
+        return;
       }
+    } catch (RuntimeException ex) {
+      Logger.error(ex, "Could not delete tile {}", tile.getId());
+      JOptionPane.showMessageDialog(this, "Could not delete tile " + tile.getId() + ". See the log for details.",
+              "Tile deletion failed", JOptionPane.ERROR_MESSAGE);
+      return;
+    }
+
+    Rectangle bounds = tile.getBounds();
+    remove(tile);
+    if (selectedTile == tile) {
+      tile.setSelected(false);
+      selectedTile = null;
+    }
+    revalidate();
+    repaint(bounds);
+    if (routesDialog != null && routesDialog.isVisible()) {
+      routesDialog.refreshAfterTileDeletion();
     }
   }
 
@@ -730,17 +746,6 @@ public class LayoutCanvas extends JPanel {
     selectedTile.setBounds(selectedTile.getTileBounds());
   }
 
-//  private void mouseReleasedAction(MouseEvent evt) {
-//    Point snapPoint = LayoutUtil.snapToGrid(evt.getPoint());
-//    if (!Mode.CONTROL.equals(mode) && MouseEvent.BUTTON1 == evt.getButton() && selectedTile != null) {
-//      if (TileCache.canMoveTo(selectedTile, snapPoint)) {
-//        TileCache.moveTo(selectedTile, snapPoint);
-//      } else {
-//        selectedTile.setSelectedColor(Tile.DEFAULT_SELECTED_COLOR);
-//        selectedTile.setBounds(selectedTile.getTileBounds());
-//      }
-//    }
-//  }
   private void executeControlActionForTile(Tile tile) {
     TileBean.TileType tt = tile.getTileType();
     switch (tt) {
@@ -856,14 +861,13 @@ public class LayoutCanvas extends JPanel {
     boolean autoPilotEnabled = RailController.getInstance().isAutoModeActive();
     boolean hasLoco = ((Block) tile).getBlockBean().getLocomotive() != null;
     boolean isGhost = ((Block) tile).getBlockBean().getBlockState() == BlockState.GHOST;
-    this.startLocomotiveMI.setEnabled(autoPilotEnabled && hasLoco);
-    this.stopLocomotiveMI.setEnabled(autoPilotEnabled && hasLoco);
-    this.removeLocMI.setEnabled(hasLoco);
-    this.toggleLocomotiveDirectionMI.setEnabled(hasLoco);
-    this.reverseArrivalSideMI.setEnabled(hasLoco);
-    this.resetGhostMI.setEnabled(isGhost);
-
-    this.toggleOutOfOrderMI.setEnabled(!hasLoco);
+    startLocomotiveMI.setEnabled(autoPilotEnabled && hasLoco);
+    stopLocomotiveMI.setEnabled(autoPilotEnabled && hasLoco);
+    removeLocMI.setEnabled(hasLoco);
+    toggleLocomotiveDirectionMI.setEnabled(hasLoco);
+    reverseArrivalSideMI.setEnabled(hasLoco);
+    resetGhostMI.setEnabled(isGhost);
+    toggleOutOfOrderMI.setEnabled(!hasLoco);
 
     if (BlockBean.BlockState.OUT_OF_ORDER == ((Block) tile).getBlockState()) {
       this.toggleOutOfOrderMI.setText("Enable Block");
@@ -880,7 +884,7 @@ public class LayoutCanvas extends JPanel {
       resetDispatcherMI.setEnabled(d != null && d.isLocomotiveStarted());
     }
 
-    this.blockPopupMenu.show(this, p.x, p.y);
+    blockPopupMenu.show(this, p.x, p.y);
   }
 
   private void showOperationsPopupMenu(Tile tile, Point p) {
@@ -981,7 +985,17 @@ public class LayoutCanvas extends JPanel {
   }
 
   void routeLayout() {
-    this.executor.execute(() -> routeLayoutWithAStar());
+    if (routingLayout) {
+      return;
+    }
+    routingLayout = true;
+    executor.execute(() -> {
+      try {
+        routeLayoutWithAStar();
+      } finally {
+        SwingUtilities.invokeLater(() -> routingLayout = false);
+      }
+    });
   }
 
   private void routeLayoutWithAStar() {

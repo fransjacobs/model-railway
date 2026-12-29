@@ -128,6 +128,17 @@ public interface PersistenceService {
   SensorBean getSensor(Integer deviceId, Integer contactId);
 
   /**
+   * Retrieves the sensor at a module and contact on a specific feedback bus.
+   *
+   * @param commandStationId The controller that owns the feedback bus.
+   * @param busNr The feedback bus number.
+   * @param deviceId The feedback module number.
+   * @param contactId The contact on the module.
+   * @return The SensorBean, or null if not found.
+   */
+  SensorBean getSensor(String commandStationId, Integer busNr, Integer deviceId, Integer contactId);
+
+  /**
    * Persists a SensorBean.
    *
    * @param sensor The SensorBean to persist.

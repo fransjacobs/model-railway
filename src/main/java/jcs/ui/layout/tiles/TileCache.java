@@ -584,33 +584,38 @@ public class TileCache {
     }
   }
 
-  public static void deleteTile(final Tile tile) {
+  public static boolean deleteTile(final Tile tile) {
     if (tile == null) {
       throw new IllegalArgumentException("Tile cannot be null");
     }
 
-    if (tile instanceof AccessoryEventListener && tile.getTileBean() != null && tile.getTileBean().getAccessoryId() != null) {
-      JCS.getJcsCommandStation().removeAccessoryEventListener(tile.getTileBean().getAccessoryId(), (AccessoryEventListener) tile);
-    }
-
-    if (tile instanceof SensorEventListener && tile.getTileBean() != null && tile.getTileBean().getSensorId() != null) {
-      JCS.getJcsCommandStation().removeSensorEventListener(tile.getTileBean().getSensorId(), (SensorEventListener) tile);
-    }
-
-    if (idMap.containsKey(tile.id)) {
-      Set<Point> rps = tile.getAltPoints();
-      //Also remove alt pointIds
-      for (Point ap : rps) {
-        altPointMap.remove(ap);
-      }
-      centerPointMap.remove(tile.getCenter());
-      idMap.remove(tile.id);
-      TileBean tb = tile.getTileBean();
-      PersistenceFactory.getService().remove(tb);
-      Logger.trace("Deleted " + tile.getId());
-    } else {
+    if (idMap.get(tile.getId()) != tile) {
       Logger.warn("Tile {} not found in cache", tile.getId());
+      return false;
     }
+
+    TileBean tileBean = tile.getTileBean();
+    Set<Point> altPoints = tile.getAltPoints();
+    Point center = tile.getCenter();
+    persistenceService().remove(tileBean);
+
+    for (Point point : altPoints) {
+      altPointMap.remove(point, tile);
+    }
+    centerPointMap.remove(center, tile);
+    idMap.remove(tile.getId(), tile);
+
+    try {
+      if (tile instanceof AccessoryEventListener listener && tileBean.getAccessoryId() != null) {
+        JCS.getJcsCommandStation().removeAccessoryEventListener(tileBean.getAccessoryId(), listener);
+      }
+      if (tile instanceof SensorEventListener listener && tileBean.getSensorId() != null) {
+        JCS.getJcsCommandStation().removeSensorEventListener(tileBean.getSensorId(), listener);
+      }
+    } catch (RuntimeException ex) {
+      Logger.error(ex, "Could not deregister listener for deleted tile {}", tile.getId());
+    }
+    return true;
   }
 
   public static Tile findTile(Point cp) {
