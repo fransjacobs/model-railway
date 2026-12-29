@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import jcs.commandStation.events.SensorEvent;
 import jcs.entities.AccessoryBean;
 import jcs.entities.AccessoryBean.AccessoryValue;
 import jcs.entities.BlockBean;
@@ -69,7 +70,12 @@ class RouteReservationTest {
 
     when(dispatcher.getName()).thenReturn("TEST-LOCO");
     when(dispatcher.getLocomotiveBean()).thenReturn(locomotive);
-    when(dispatcher.getSensorMonitor()).thenReturn(new SensorMonitor());
+    SensorMonitor monitor = new SensorMonitor();
+    for (SensorBean sensor : List.of(from.getPlusSensorBean(), from.getMinSensorBean(),
+            to.getPlusSensorBean(), to.getMinSensorBean())) {
+      monitor.handleSensorEvent(new SensorEvent(sensor, false));
+    }
+    when(dispatcher.getSensorMonitor()).thenReturn(monitor);
     when(persistence.getBlockByTileId("from")).thenReturn(from);
     when(persistence.getBlockByTileId("to")).thenReturn(to);
     when(persistence.persistRouteOnly(route)).thenAnswer(invocation -> {

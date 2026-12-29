@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
@@ -63,6 +64,7 @@ import jcs.entities.LocomotiveBean.DecoderType;
 import jcs.entities.LocomotiveBean.Direction;
 import jcs.entities.SensorBean;
 import jcs.persistence.PersistenceFactory;
+import jcs.persistence.PersistenceService;
 import org.tinylog.Logger;
 import jcs.commandStation.events.ConnectionEventListener;
 import jcs.commandStation.automation.RailController;
@@ -154,7 +156,7 @@ public class JCSCommandStation {
     connectionEventListeners = new LinkedList<>();
     powerEventListeners = new LinkedList<>();
 
-    allSensorEventsListeners = new LinkedList<>();
+    allSensorEventsListeners = new CopyOnWriteArrayList<>();
     sensorListeners = new HashMap<>();
     accessoryEventListeners = new HashMap<>();
     measurementEventListeners = new LinkedList<>();
@@ -883,6 +885,7 @@ public class JCSCommandStation {
       stopEventHandler(locomotiveEventHandlerThread);
       stopEventHandler(accessoryEventHandlerThread);
       stopEventHandler(sensorEventHandlerThread);
+      sensorEventQueue.clear();
 
       locomotiveEventHandlerThread = null;
       accessoryEventHandlerThread = null;
@@ -1476,15 +1479,42 @@ public class JCSCommandStation {
   }
 
   public SensorBean getSensorStatus(SensorBean sensorBean) {
-    for (FeedbackController fbc : feedbackControllers.values()) {
-      SensorBean sb = fbc.getSensorStatus(sensorBean);
-      if (sb != null) {
-        SensorEvent se = new SensorEvent(sb);
-        sensorEventQueue.offer(se);
-        sensorBean.setActive(sb.isActive());
-      }
+    Boolean active = refreshSensorStatus(sensorBean, () -> true);
+    if (active != null) {
+      sensorBean.setActive(active);
     }
     return sensorBean;
+  }
+
+  /**
+   * Returns a validated current reading, or null if the controller could not supply one.
+   */
+  public Boolean refreshSensorStatus(SensorBean sensorBean, BooleanSupplier current) {
+    FeedbackController controller = feedbackControllers.get(sensorBean.getCommandStationId());
+    if (controller == null || !current.getAsBoolean()) {
+      return null;
+    }
+
+    SensorBean reported = controller.getSensorStatus(sensorBean);
+    if (reported == null || reported.getStatus() == null
+            || (reported == sensorBean && !controller.isVirtual())
+            || !current.getAsBoolean() || controller != feedbackControllers.get(sensorBean.getCommandStationId())) {
+      return null;
+    }
+
+    SensorBean resolved = resolveSensor(reported, PersistenceFactory.getService());
+    if (resolved == null || !resolved.getId().equals(sensorBean.getId())) {
+      Logger.warn("Ignoring feedback status from {} for sensor {}: unexpected reply {}",
+              sensorBean.getCommandStationId(), sensorBean.getId(), reported.toLogString());
+      return null;
+    }
+
+    if (!current.getAsBoolean()) {
+      return null;
+    }
+    boolean active = reported.isActive();
+    sensorEventQueue.offer(new SensorEvent(resolved, active, true));
+    return active;
   }
 
   private class MeasurementEventHandler implements MeasurementEventListener {
@@ -1513,49 +1543,73 @@ public class JCSCommandStation {
 
     @Override
     public void onSensorChange(SensorEvent sensorEvent) {
-      Logger.trace("Enqueued SensorEvent ID: " + sensorEvent.getSensorId() + " Active: " + sensorEvent.isActive());
-      commandStation.sensorEventQueue.offer(sensorEvent);
+      if (sensorEvent != null && sensorEvent.getSensorBean() != null) {
+        Logger.trace("Enqueued SensorEvent ID: " + sensorEvent.getSensorId() + " Active: " + sensorEvent.isActive());
+        commandStation.sensorEventQueue.offer(sensorEvent);
+      }
     }
+  }
+
+  private static SensorBean resolveSensor(SensorBean incoming, PersistenceService persistence) {
+    String commandStationId = incoming.getCommandStationId();
+    Integer busNr = incoming.getBusNr();
+    Integer deviceId = incoming.getDeviceId();
+    Integer contactId = incoming.getContactId();
+
+    if (commandStationId == null || commandStationId.isBlank() || busNr == null) {
+      return null;
+    }
+
+    // A controller's numeric sensor ID may also be used by another station.
+    if (incoming.getId() != null) {
+      SensorBean byId = persistence.getSensor(incoming.getId());
+      if (byId != null
+              && commandStationId.equals(byId.getCommandStationId())
+              && busNr.equals(byId.getBusNr())
+              && (deviceId == null || deviceId.equals(byId.getDeviceId()))
+              && (contactId == null || contactId.equals(byId.getContactId()))
+              && matchesSensorNode(incoming, byId)) {
+        return byId;
+      }
+    }
+
+    if (deviceId == null || contactId == null) {
+      return null;
+    }
+
+    SensorBean byAddress = persistence.getSensor(commandStationId, busNr, deviceId, contactId);
+    return byAddress != null && matchesSensorNode(incoming, byAddress) ? byAddress : null;
+  }
+
+  private static boolean matchesSensorNode(SensorBean incoming, SensorBean stored) {
+    // Older layouts can have no saved node ID.
+    return incoming.getNodeId() == null || stored.getNodeId() == null
+            || incoming.getNodeId().equals(stored.getNodeId());
   }
 
   private void handleSensorEvent(SensorEvent event) {
     SensorBean incoming = event.getSensorBean();
-    boolean newValue = event.isActive();
-
-    SensorBean sensor = null;
-
-    if (incoming.getDeviceId() != null && incoming.getContactId() != null) {
-
-      sensor = PersistenceFactory.getService().getSensor(incoming.getDeviceId(), incoming.getContactId());
-    }
-
-    if (sensor == null && incoming.getId() != null) {
-      sensor = PersistenceFactory.getService().getSensor(incoming.getId());
-    }
+    PersistenceService persistence = PersistenceFactory.getService();
+    SensorBean sensor = resolveSensor(incoming, persistence);
 
     if (sensor == null) {
-      Logger.warn("Could not resolve sensor event: id={}, device={}, contact={}, commandStation={}",
-              incoming.getId(),
-              incoming.getDeviceId(),
-              incoming.getContactId(),
-              incoming.getCommandStationId());
+      Logger.warn("Could not resolve sensor event: station={}, bus={}, node={}, id={}, device={}, contact={}",
+              incoming.getCommandStationId(), incoming.getBusNr(), incoming.getNodeId(),
+              incoming.getId(), incoming.getDeviceId(), incoming.getContactId());
       return;
     }
 
-    // Preserve the previous DB state first.
-    sensor.setActive(sensor.isActive());
-
-    // Apply received state.
-    sensor.setActive(newValue);
-
+    // Calculate the edge from the persisted level, as controllers can report
+    // both spontaneous transitions and current-state snapshots.
+    sensor.setPreviousActive(sensor.isActive());
+    sensor.setStatus(event.isActive() ? 1 : 0);
     sensor.setLastUpdatedMillis(System.currentTimeMillis());
-
-    PersistenceFactory.getService().persist(sensor);
+    persistence.persist(sensor);
 
     Integer sensorId = sensor.getId();
 
     if (sensorListeners.containsKey(sensorId)) {
-      SensorEvent resolvedEvent = new SensorEvent(sensor);
+      SensorEvent resolvedEvent = new SensorEvent(sensor, event.isActive(), event.isStatusRead());
 
       List<SensorEventListener> snapshot = new ArrayList<>(sensorListeners.get(sensorId));
 
@@ -1567,7 +1621,7 @@ public class JCSCommandStation {
     }
 
     if (!allSensorEventsListeners.isEmpty()) {
-      SensorEvent resolvedEvent = new SensorEvent(sensor);
+      SensorEvent resolvedEvent = new SensorEvent(sensor, event.isActive(), event.isStatusRead());
 
       List<AllSensorEventsListener> snapshot = new ArrayList<>(allSensorEventsListeners);
 

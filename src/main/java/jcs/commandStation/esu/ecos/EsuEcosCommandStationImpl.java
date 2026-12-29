@@ -295,8 +295,22 @@ public class EsuEcosCommandStationImpl extends AbstractController implements Dec
 
   @Override
   public SensorBean getSensorStatus(SensorBean sensorBean) {
+    FeedbackManager manager = feedbackManager;
+    if (manager == null || !isConnected()) {
+      return null;
+    }
     Integer sensorId = sensorBean.getId();
-    return feedbackManager.getSensor(sensorId);
+    SensorBean reading = manager.getSensor(sensorId);
+    Integer module = sensorBean.getDeviceId();
+    if (reading == null && module != null && module > 0) {
+      EcosMessage reply = factory.getConnection().sendMessage(
+              EcosMessageFactory.getFeedbackModuleInfo(FeedbackManager.S88_OFFSET + module - 1));
+      if (isSuccessfulReply(reply) && feedbackManager == manager) {
+        manager.update(reply);
+        reading = manager.getSensor(sensorId);
+      }
+    }
+    return reading;
   }
 
   @Override

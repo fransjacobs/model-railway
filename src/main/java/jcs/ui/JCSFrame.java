@@ -1220,7 +1220,8 @@ public class JCSFrame extends JFrame implements UICallback, ConnectionEventListe
     }
     switch (status) {
       case RailController.PENDING -> {
-        autoPilotBtn.setEnabled(false);
+        autoPilotBtn.setEnabled(autoPilotBtn.isSelected());
+        startAllLocsBtn.setEnabled(false);
       }
       case RailController.STARTED -> {
         autoPilotBtn.setEnabled(true);

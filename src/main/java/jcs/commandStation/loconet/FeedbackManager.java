@@ -218,7 +218,10 @@ class FeedbackManager {
 
   SensorBean getSensorStatus(SensorBean sensorBean) {
     if (sensorBean != null && sensorBean.getId() != null) {
-      Integer sensorId = sensorBean.getId();
+      Integer module = sensorBean.getDeviceId();
+      Integer contact = sensorBean.getContactId();
+      Integer sensorId = module != null && contact != null
+              ? calculateAddress(module, contact) : sensorBean.getId();
       return sensors.get(sensorId);
     } else {
       return null;
@@ -239,12 +242,10 @@ class FeedbackManager {
       int deviceId = calculateDeviceId(id);
       int contactId = calculateContactId(id);
       int nodeId = 0;
-      int status = 0;
-      int previousStatus = 1;
       String commandStationId = Intellibox2Impl.COMMAND_STATION_ID;
       int busNr = 0;
 
-      SensorBean sb = new SensorBean(id, deviceId, contactId, nodeId, status, previousStatus, commandStationId, busNr);
+      SensorBean sb = new SensorBean(id, deviceId, contactId, nodeId, null, null, commandStationId, busNr);
       this.sensors.put(id, sb);
     }
     Logger.debug("Intellibox S88 has {} feedback modules and {} sensors", numberOfFeedbackModules, sensors.size());

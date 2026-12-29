@@ -17,6 +17,7 @@ package jcs.commandStation.automation;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import jcs.entities.LocomotiveBean;
@@ -63,7 +64,9 @@ class StateMachineConnectionLossTest {
     when(idle.getName()).thenReturn("Idle");
     when(idle.execute()).thenReturn(state);
     when(state.getName()).thenReturn("Running");
-    when(state.canStopLocomotive()).thenReturn(false);
+    // Change the stop permission without re-stubbing a mock used by the runner.
+    AtomicBoolean canStop = new AtomicBoolean(false);
+    when(state.canStopLocomotive()).thenAnswer(invocation -> canStop.get());
 
     CountDownLatch enteredRunning = new CountDownLatch(1);
     CountDownLatch releaseFirstExecution = new CountDownLatch(1);
@@ -116,15 +119,15 @@ class StateMachineConnectionLossTest {
       assertSame(state, machine.getCurrentState());
 
       // End the test runner explicitly; connection loss itself must not do so.
-      when(state.canStopLocomotive()).thenReturn(true);
+      canStop.set(true);
       machine.stopStateMachineThread();
       thread.join(2500);
       assertFalse(thread.isAlive(), "State machine did not stop after the explicit stop request");
     } finally {
-      releaseFirstExecution.countDown();
-      when(state.canStopLocomotive()).thenReturn(true);
-      machine.resumeAfterConnectionRestored();
+      canStop.set(true);
       machine.stopStateMachineThread();
+      machine.resumeAfterConnectionRestored();
+      releaseFirstExecution.countDown();
       Thread thread = runner.get();
       if (thread != null) {
         thread.join(2500);

@@ -162,6 +162,12 @@ public class H2PersistenceService implements PersistenceService {
   }
 
   @Override
+  public SensorBean getSensor(String commandStationId, Integer busNr, Integer deviceId, Integer contactId) {
+    return database.where("command_station_id=? and bus_nr=? and device_id=? and contact_id=?",
+            commandStationId, busNr, deviceId, contactId).first(SensorBean.class);
+  }
+
+  @Override
   public SensorBean getSensor(Integer id) {
     SensorBean sensor = database.where("id=?", id).first(SensorBean.class);
     return sensor;

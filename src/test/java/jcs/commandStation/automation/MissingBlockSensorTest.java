@@ -90,6 +90,10 @@ class MissingBlockSensorTest {
     when(dispatcher.getDepartureBlockId()).thenReturn(from.getId());
     when(dispatcher.getDestinationBlock()).thenReturn(from);
     when(dispatcher.getSensorMonitor()).thenReturn(monitor);
+    for (BlockBean block : List.of(from, to, alternate)) {
+      monitor.handleSensorEvent(new SensorEvent(block.getPlusSensorBean(), false));
+      monitor.handleSensorEvent(new SensorEvent(block.getMinSensorBean(), false));
+    }
     when(persistence.getBlock(from.getId())).thenReturn(from);
     when(persistence.getBlockByTileId(from.getTileId())).thenReturn(from);
     when(persistence.getBlockByTileId(to.getTileId())).thenReturn(to);

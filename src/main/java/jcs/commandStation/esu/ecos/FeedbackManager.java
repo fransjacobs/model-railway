@@ -23,7 +23,6 @@ import java.util.Map;
 import jcs.commandStation.events.SensorEvent;
 import jcs.commandStation.entities.FeedbackModule;
 import jcs.entities.SensorBean;
-import org.tinylog.Logger;
 
 /**
  *
@@ -44,11 +43,11 @@ class FeedbackManager {
   FeedbackManager(EsuEcosCommandStationImpl ecosCommandStation, EcosMessage message) {
     this.ecosCommandStation = ecosCommandStation;
     modules = new HashMap<>();
-    sensors = new HashMap<>();
+    sensors = new java.util.concurrent.ConcurrentHashMap<>();
     parse(message);
   }
 
-  private List<SensorEvent> parse(EcosMessage message) {
+  private synchronized List<SensorEvent> parse(EcosMessage message) {
     //Logger.trace(message.getResponse());
 
     List<SensorEvent> changedSensors;
@@ -81,25 +80,17 @@ class FeedbackManager {
           int ports = Integer.parseInt(vports);
           feedbackModule.setPortCount(ports);
         }
-      } else {
-        feedbackModule.setPortCount(S88_DEFAULT_PORT_COUNT);
       }
 
-      if (values.containsKey(Ecos.STATE)) {
-        String state = values.get(Ecos.STATE).toString();
-        updatePorts(state, feedbackModule);
-      }
       modules.put(objectId, feedbackModule);
+      if (!values.containsKey(Ecos.STATE)) {
+        return Collections.emptyList();
+      }
 
-      List<SensorBean> moduleSensors = feedbackModule.getSensors();
-      for (SensorBean sb : moduleSensors) {
-        if (sensors.containsKey(sb.getId())) {
-          SensorBean sensor = sensors.get(sb.getId());
-          sensor.setActive(sb.isActive());
-          sensor.setLastUpdated(new Date());
-        } else {
-          sensors.put(sb.getId(), sb);
-        }
+      updatePorts(values.get(Ecos.STATE).toString(), feedbackModule);
+      for (SensorBean reading : feedbackModule.getSensors()) {
+        reading.setLastUpdated(new Date());
+        sensors.put(reading.getId(), reading);
       }
 
       changedSensors = feedbackModule.getChangedSensorEvents();

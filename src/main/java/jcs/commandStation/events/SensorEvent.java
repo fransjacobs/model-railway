@@ -24,14 +24,24 @@ public class SensorEvent {
 
   private final SensorBean sensorBean;
   private final boolean newValue;
+  private final boolean statusRead;
 
   public SensorEvent(SensorBean sensorBean) {
     this(sensorBean, sensorBean != null ? sensorBean.isActive() : false);
   }
 
   public SensorEvent(SensorBean sensorBean, boolean newValue) {
+    this(sensorBean, newValue, false);
+  }
+
+  public SensorEvent(SensorBean sensorBean, boolean newValue, boolean statusRead) {
     this.sensorBean = sensorBean;
     this.newValue = newValue;
+    this.statusRead = statusRead;
+  }
+
+  public boolean isStatusRead() {
+    return statusRead;
   }
 
   public SensorBean getSensorBean() {

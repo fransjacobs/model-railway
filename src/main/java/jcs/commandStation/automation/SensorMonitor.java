@@ -39,19 +39,24 @@ import org.tinylog.Logger;
  */
 public class SensorMonitor extends Thread implements AllSensorEventsListener {
 
-  private final BlockingQueue<SensorEvent> eventQueue;
-
   private final Map<Integer, List<SensorEventCallback>> subscribers;
   private final Set<Integer> subscribersWithoutCallback;
 
   private final Map<Integer, SensorBean> sensorBeans;
-  // Current physical/logical level of every known sensor
-  private final Map<Integer, Boolean> sensorStates;
+  private static final long FEEDBACK_RETRY_NANOS = TimeUnit.SECONDS.toNanos(2);
 
-  private volatile boolean running = false;
-  private volatile boolean stopRequested = false;
-  private volatile boolean connectionAvailable = true;
-  private volatile boolean refreshRequested = false;
+  private static final class FeedbackSession {
+
+    private final Map<Integer, Boolean> levels = new ConcurrentHashMap<>();
+    private final BlockingQueue<SensorEvent> events = new LinkedBlockingQueue<>();
+    private List<BlockBean> blocks = List.of();
+    private volatile boolean initialRefreshComplete;
+    private long nextRetry;
+  }
+
+  private volatile FeedbackSession feedback = new FeedbackSession();
+  private volatile boolean running;
+  private volatile boolean stopRequested;
 
   public SensorMonitor() {
     this(null);
@@ -60,11 +65,9 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   public SensorMonitor(ThreadGroup threadGroup) {
     super(threadGroup, "RC-SENSOR-MONITOR");
 
-    eventQueue = new LinkedBlockingQueue<>();
     subscribers = new ConcurrentHashMap<>();
     subscribersWithoutCallback = ConcurrentHashMap.newKeySet();
     sensorBeans = new ConcurrentHashMap<>();
-    sensorStates = new ConcurrentHashMap<>();
   }
 
   Map<Integer, SensorBean> getSensorBeans() {
@@ -112,11 +115,44 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   public boolean isSensorActive(Integer sensorId) {
-    if (sensorId == null) {
+    FeedbackSession session = feedback;
+    return session != null && sensorId != null && Boolean.TRUE.equals(session.levels.get(sensorId));
+  }
+
+  boolean isFeedbackKnown(Integer plusId, Integer minId) {
+    FeedbackSession session = feedback;
+    return session != null && plusId != null && minId != null
+            && session.levels.containsKey(plusId) && session.levels.containsKey(minId)
+            && feedback == session;
+  }
+
+  boolean isFeedbackClear(Integer plusId, Integer minId) {
+    FeedbackSession session = feedback;
+    return session != null && plusId != null && minId != null
+            && Boolean.FALSE.equals(session.levels.get(plusId))
+            && Boolean.FALSE.equals(session.levels.get(minId)) && feedback == session;
+  }
+
+  boolean isInitialRefreshComplete() {
+    FeedbackSession session = feedback;
+    return session != null && session.initialRefreshComplete && feedback == session;
+  }
+
+  boolean isReadyForAutomode() {
+    FeedbackSession session = feedback;
+    if (session == null || !session.initialRefreshComplete) {
       return false;
     }
-
-    return Boolean.TRUE.equals(sensorStates.get(sensorId));
+    for (BlockBean block : session.blocks) {
+      Integer plus = block.getPlusSensorId();
+      Integer min = block.getMinSensorId();
+      if (plus != null && min != null && !plus.equals(min)
+              && block.getPlusSensorBean() != null && block.getMinSensorBean() != null
+              && session.levels.containsKey(plus) && session.levels.containsKey(min)) {
+        return feedback == session;
+      }
+    }
+    return false;
   }
 
   /**
@@ -165,64 +201,84 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
     return sensorId != null && subscribersWithoutCallback.contains(sensorId);
   }
 
-  void suspendForConnectionLoss() {
-    connectionAvailable = false;
-    refreshRequested = false;
-    eventQueue.clear();
-    // Keep subscribers intact: each dispatcher is paused in its current state
-    // and still needs the sensors for its reserved route after reconnect.
+  synchronized void suspendForConnectionLoss() {
+    feedback = null;
+    // Keep subscribers for preserved routes. The next session starts with no readings.
   }
 
-  void resumeAfterConnectionRestored() {
-    if (stopRequested) {
-      return;
+  synchronized void resumeAfterConnectionRestored() {
+    if (!stopRequested && feedback == null) {
+      feedback = new FeedbackSession();
     }
-    eventQueue.clear();
-    connectionAvailable = true;
-    refreshRequested = true;
   }
 
-  void stopMonitor() {
+  synchronized void stopMonitor() {
     Logger.tag(TAG).trace("Stopping Monitor...");
-    this.stopRequested = true;
-    this.running = false;
-    interrupt(); // Wake a thread blocked in eventQueue.poll() promptly.
+    stopRequested = true;
+    running = false;
+    feedback = null;
+    interrupt();
   }
 
   boolean isRunning() {
-    return this.running;
-  }
-
-  //Obtain the current Sensor values
-  void refreshAllSensorValues() {
-    List<SensorBean> sensors = PersistenceFactory.getService().getAssignedSensors();
-    for (SensorBean sb : sensors) {
-      if (stopRequested || !connectionAvailable) {
-        break;
-      }
-      if (sb.getId() != null) {
-        JCS.getJcsCommandStation().getSensorStatus(sb);
-      }
-    }
-    Logger.tag(TAG).debug("Refreshed " + sensors.size() + " sensor values");
+    return running;
   }
 
   void registerAllSensors() {
-    //Use only assigned sensors, ignore sensors which are not assigned to a Tile
-    //First refresh the sensors...
-    refreshAllSensorValues();
+    FeedbackSession session = feedback;
+    if (session != null) {
+      registerAllSensors(session);
+    }
+  }
 
-    List<SensorBean> sensors = PersistenceFactory.getService().getAssignedSensors();
-    for (SensorBean sb : sensors) {
-      if (stopRequested) {
-        break;
+  private void registerAllSensors(FeedbackSession session) {
+    var persistence = PersistenceFactory.getService();
+    sensorBeans.clear();
+    for (SensorBean sensor : persistence.getAssignedSensors()) {
+      registerSensor(sensor);
+    }
+    session.blocks = persistence.getBlocks();
+    for (BlockBean block : session.blocks) {
+      registerSensor(block.getPlusSensorBean());
+      registerSensor(block.getMinSensorBean());
+    }
+    refreshUnknownSensors(session);
+    if (feedback == session) {
+      session.initialRefreshComplete = true;
+      Logger.tag(TAG).debug("Initial feedback refresh finished: {} of {} sensors reported",
+              sensorBeans.keySet().stream().filter(session.levels::containsKey).count(), sensorBeans.size());
+    }
+  }
+
+  private void registerSensor(SensorBean sensor) {
+    if (sensor != null && sensor.getId() != null) {
+      sensorBeans.putIfAbsent(sensor.getId(), sensor);
+    }
+  }
+
+  private void refreshUnknownSensors(FeedbackSession session) {
+    var station = JCS.getJcsCommandStation();
+    for (SensorBean sensor : sensorBeans.values()) {
+      if (feedback != session) {
+        return;
       }
-      if (sb.getId() != null) {
-        sensorBeans.put(sb.getId(), sb);
-        sensorStates.put(sb.getId(), sb.isActive());
+      Integer id = sensor.getId();
+      if (session.levels.containsKey(id)) {
+        continue;
+      }
+      try {
+        Boolean active = station.refreshSensorStatus(sensor, () -> feedback == session);
+        if (active != null && feedback == session && session.levels.putIfAbsent(id, active) == null
+                && active && !subscribersWithoutCallback.contains(id) && subscribers.containsKey(id)) {
+          // A preserved route needs to see an occupied sensor even when its
+          // level matches the database value from before the interruption.
+          notifySubscribers(new SensorEvent(sensor, true));
+        }
+      } catch (RuntimeException ex) {
+        Logger.tag(TAG).warn("Could not read feedback sensor {}: {}", id, ex.getMessage());
       }
     }
-    Logger.trace("Registered " + sensorBeans.size() + " sensors");
+    session.nextRetry = System.nanoTime() + FEEDBACK_RETRY_NANOS;
   }
 
   void handleGhost(SensorEvent event) {
@@ -263,17 +319,24 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
   }
 
   void handleSensorEvent(SensorEvent event) {
-    if (!connectionAvailable || event == null || event.getSensorBean() == null) {
+    handleSensorEvent(feedback, event);
+  }
+
+  private void handleSensorEvent(FeedbackSession session, SensorEvent event) {
+    if (session == null || feedback != session || event == null || event.getSensorBean() == null) {
       return;
     }
     Integer sensorId = event.getSensorId();
 
     if (sensorId != null) {
       // Always remember the current sensor level
-      sensorStates.put(sensorId, event.isActive());
+      Boolean previous = session.levels.put(sensorId, event.isActive());
+      if (feedback != session) {
+        return;
+      }
       Logger.trace("Event from Sensor " + event.getSensorId() + " " + (event.isActive() ? "On" : "Off") + " isChanged " + event.isChanged());
 
-      if (event.isChanged()) {
+      if (event.isChanged() || (previous == null && event.isActive() && subscribers.containsKey(sensorId))) {
         Logger.tag(TAG).debug("Event from Sensor " + event.getSensorId() + " Value " + (event.isActive() ? "On" : "Off"));
 
         if (subscribersWithoutCallback.contains(event.getSensorId())) {
@@ -308,50 +371,68 @@ public class SensorMonitor extends Thread implements AllSensorEventsListener {
    * @param sensorEvent
    */
   @Override
-  public void onSensorChange(SensorEvent sensorEvent) {
-    if (sensorEvent != null && !stopRequested && connectionAvailable) {
-      this.eventQueue.offer(sensorEvent);
+  public void onSensorChange(SensorEvent event) {
+    FeedbackSession session = feedback;
+    if (session != null && event != null && !event.isStatusRead()) {
+      // The refresh worker applies its own validated readings directly to the
+      // current session. Status echoes only update the database and UI.
+      session.events.offer(event);
     }
   }
 
-  //The sensorMonitor thread is started with each new session of the RailWayController.
-  //When the Sensor Monitor initialized first register all (bound) sensors on the layout.
+  private void readFeedback() {
+    try {
+      while (!stopRequested) {
+        FeedbackSession session = feedback;
+        if (session != null) {
+          if (!session.initialRefreshComplete) {
+            registerAllSensors(session);
+          } else if (System.nanoTime() - session.nextRetry >= 0
+                  && !session.levels.keySet().containsAll(sensorBeans.keySet())) {
+            refreshUnknownSensors(session);
+          }
+        }
+        TimeUnit.MILLISECONDS.sleep(100);
+      }
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+    } finally {
+      if (!stopRequested) {
+        stopMonitor();
+      }
+    }
+  }
+
   @Override
   public void run() {
-    //Make sure for a clean start
-    subscribers.clear();
-    eventQueue.clear();
-    sensorBeans.clear();
-    sensorStates.clear();
-
-    registerAllSensors();
-    //Subsribe to the command station as SensorEventListener 
-    JCS.getJcsCommandStation().addAllSensorEventsListener(this);
-
-    Logger.trace("SensorMonitor is watching " + sensorBeans.size());
-
+    var station = JCS.getJcsCommandStation();
+    Thread reader = new Thread(getThreadGroup(), this::readFeedback, "RC-FEEDBACK-READER");
+    reader.setDaemon(true);
+    station.addAllSensorEventsListener(this);
     running = !stopRequested;
+    reader.start();
     try {
-      while (running && !stopRequested) {
-        if (refreshRequested && connectionAvailable) {
-          refreshRequested = false;
-          refreshAllSensorValues();
+      while (!stopRequested) {
+        FeedbackSession session = feedback;
+        if (session == null) {
+          TimeUnit.MILLISECONDS.sleep(100);
+          continue;
         }
-        SensorEvent event = eventQueue.poll(100, TimeUnit.MILLISECONDS);
+        SensorEvent event = session.events.poll(100, TimeUnit.MILLISECONDS);
         if (event != null) {
-          handleSensorEvent(event);
+          handleSensorEvent(session, event);
         }
       }
     } catch (InterruptedException ex) {
-      Logger.trace("Interrupted");
       Thread.currentThread().interrupt();
     } finally {
       running = false;
+      feedback = null;
+      reader.interrupt();
       subscribers.clear();
       subscribersWithoutCallback.clear();
       sensorBeans.clear();
-      sensorStates.clear();
-      JCS.getJcsCommandStation().removeAllSensorEventsListener(this);
+      station.removeAllSensorEventsListener(this);
       Logger.tag(TAG).trace("SensorMonitor Finished.");
     }
   }

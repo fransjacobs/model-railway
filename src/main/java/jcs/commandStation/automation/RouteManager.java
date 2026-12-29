@@ -124,7 +124,7 @@ class RouteManager {
 
     String departureBlockId = dispatcher.getDepartureBlockId();
     BlockBean departureBlock = PersistenceFactory.getService().getBlock(departureBlockId);
-    if (!hasRequiredSensors(departureBlock, departureBlockId)) {
+    if (!hasKnownFeedback(departureBlock, departureBlockId)) {
       return false;
     }
     String departureSuffix = departureBlock.getDepartureSuffix();
@@ -204,7 +204,7 @@ class RouteManager {
         continue;
       }
 
-      int blockLenght;      
+      int blockLenght;
       if (destinationBlock.getBlockLength() != null) {
         blockLenght = destinationBlock.getBlockLength();
       } else {
@@ -243,7 +243,8 @@ class RouteManager {
   Reservation reserveRoute(RouteBean candidate, boolean next, Direction reversal,
           BooleanSupplier active, PersistenceService persistence) {
     if (!canPrepare(active) || candidate.isLocked()
-            || !routeHasRequiredSensors(candidate, persistence)
+            || !routeFeedbackIsKnown(candidate, persistence)
+            || !isDestinationFeedbackClear(persistence.getBlockByTileId(candidate.getToTileId()))
             || (next ? persistence.hasNextRouteConflict(candidate.getId()) : persistence.hasRouteConflict(candidate.getId()))) {
       return null;
     }
@@ -293,11 +294,11 @@ class RouteManager {
     return ast;
   }
 
-  private boolean routeHasRequiredSensors(RouteBean candidate, PersistenceService persistence) {
+  boolean routeFeedbackIsKnown(RouteBean candidate, PersistenceService persistence) {
     String fromTileId = candidate.getFromTileId();
     String toTileId = candidate.getToTileId();
-    return hasRequiredSensors(persistence.getBlockByTileId(fromTileId), fromTileId)
-            && hasRequiredSensors(persistence.getBlockByTileId(toTileId), toTileId);
+    return hasKnownFeedback(persistence.getBlockByTileId(fromTileId), fromTileId)
+            && hasKnownFeedback(persistence.getBlockByTileId(toTileId), toTileId);
   }
 
   private boolean hasRequiredSensors(BlockBean block, String blockRef) {
@@ -317,10 +318,16 @@ class RouteManager {
     return false;
   }
 
+  boolean hasKnownFeedback(BlockBean block, String blockRef) {
+    SensorMonitor monitor = dispatcher.getSensorMonitor();
+    return hasRequiredSensors(block, blockRef) && monitor != null
+            && monitor.isFeedbackKnown(block.getPlusSensorId(), block.getMinSensorId());
+  }
+
   private boolean isDestinationFeedbackClear(BlockBean destination) {
     SensorMonitor monitor = dispatcher.getSensorMonitor();
-    return monitor != null && !monitor.isSensorActive(destination.getPlusSensorId())
-            && !monitor.isSensorActive(destination.getMinSensorId());
+    return destination != null && monitor != null
+            && monitor.isFeedbackClear(destination.getPlusSensorId(), destination.getMinSensorId());
   }
 
   private boolean isNextRouteAvailable(RouteBean route, boolean commuter, int trainLenght) {
@@ -374,7 +381,7 @@ class RouteManager {
   RouteBean findNextRoute() {
     Logger.trace("Search a free next route for {}...", dispatcher.getLocomotiveBean().getName());
     BlockBean departureBlock = dispatcher.getDestinationBlock();
-    if (!hasRequiredSensors(departureBlock, departureBlock == null ? "current destination" : departureBlock.getId())) {
+    if (!hasKnownFeedback(departureBlock, departureBlock == null ? "current destination" : departureBlock.getId())) {
       return null;
     }
     LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
@@ -474,8 +481,7 @@ class RouteManager {
   }
 
   /**
-   * Owns a route lock until the preparing state accepts it or cancels it.
-   * In either case the state consumes the reservation exactly once.
+   * Owns a route lock until the preparing state accepts it or cancels it. In either case the state consumes the reservation exactly once.
    */
   final class Reservation {
 
@@ -505,7 +511,7 @@ class RouteManager {
           return false;
         }
         if (reversal != null) {
-          if (!routeHasRequiredSensors(reservedRoute, persistence)) {
+          if (!routeFeedbackIsKnown(reservedRoute, persistence)) {
             return false;
           }
           dispatcher.changeLocomotiveDirection(reversal);
@@ -537,7 +543,7 @@ class RouteManager {
       BlockBean departure = persistence.getBlockByTileId(reservedRoute.getFromTileId());
       LocomotiveBean locomotive = dispatcher.getLocomotiveBean();
       if (locomotive == null
-              || !hasRequiredSensors(departure, reservedRoute.getFromTileId())
+              || !hasKnownFeedback(departure, reservedRoute.getFromTileId())
               || !hasRequiredSensors(destination, reservedRoute.getToTileId())
               || !Objects.equals(locomotive.getId(), departure.getLocomotiveId())
               || destination.getBlockState() != BlockBean.BlockState.FREE
