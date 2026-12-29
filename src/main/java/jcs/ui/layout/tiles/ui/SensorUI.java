@@ -127,10 +127,16 @@ public class SensorUI extends StraightUI implements MouseListener, MouseMotionLi
     Tile tile = (Tile) e.getSource();
     String toolTipText = tile.getId();
     if (tile.getSensorBean() != null) {
-      toolTipText = toolTipText + "; Id: " + tile.getSensorBean().getId();
+      StringBuilder sb = new StringBuilder();
+      sb.append(toolTipText);
+      sb.append("; Id: ");
+      sb.append(tile.getSensorBean().getId());
+      sb.append("; ");
+      sb.append(tile.getSensorBean().getName());
+
+      toolTipText = sb.toString();
     }
     tile.setToolTipText(toolTipText);
-
     redispatchToParent(e);
   }
 

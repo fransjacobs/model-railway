@@ -32,6 +32,7 @@ import javax.swing.AbstractListModel;
 import javax.swing.ImageIcon;
 import jcs.JCS;
 import jcs.entities.AccessoryBean;
+import jcs.entities.BlockBean;
 import jcs.entities.BlockBean.BlockState;
 import jcs.entities.RouteBean;
 import jcs.entities.RouteElementBean;
@@ -116,6 +117,16 @@ public class RoutesDialog extends javax.swing.JDialog {
     }
   }
 
+  void refreshAfterTileDeletion() {
+    RouteBean preview = selectedRoute;
+    routeList.clearSelection();
+    setSelectedRoute(null);
+    loadRoutes();
+    if (preview != null) {
+      routeList.setSelectedValue(preview, false);
+    }
+  }
+
   private void setSelectedRoute(RouteBean route) {
     if (selectedRoute != null) {
       resetRoute(selectedRoute.getRouteElements());
@@ -134,7 +145,8 @@ public class RoutesDialog extends javax.swing.JDialog {
       Tile tile = TileCache.findTile(tileId);
       if (tile != null) {
         if (tile.isBlock()) {
-          tile.setBlockState(BlockState.FREE);
+          BlockBean block = tile.getBlockBean();
+          tile.getModel().setBlockState(block == null ? BlockState.FREE : block.getBlockState());
         }
         if (tile.isJunction()) {
           tile.setRouteValue(AccessoryBean.AccessoryValue.OFF);
@@ -167,12 +179,9 @@ public class RoutesDialog extends javax.swing.JDialog {
           AccessoryBean.AccessoryValue routeState = re.getAccessoryValue();
           tile.setRouteValue(routeState);
         } else if (re.isBlock()) {
-          if (re.getTileId().equals(routeBean.getFromTileId())) {
-            //departure block
-            tile.setBlockState(BlockState.OUTBOUND);
-          } else {
-            tile.setBlockState(BlockState.INBOUND);
-          }
+          // A route preview changes the drawing, not the cached block's recorded state.
+          tile.getModel().setBlockState(re.getTileId().equals(routeBean.getFromTileId())
+                  ? BlockState.OUTBOUND : BlockState.INBOUND);
         }
         tile.setShowRoute(true);
       } else {

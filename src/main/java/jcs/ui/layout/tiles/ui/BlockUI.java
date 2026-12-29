@@ -22,6 +22,9 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Insets;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
+import java.awt.event.MouseMotionListener;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
 import javax.swing.JComponent;
@@ -48,7 +51,7 @@ import jcs.ui.layout.tiles.TileModel;
 import jcs.ui.util.ImageUtil;
 import org.tinylog.Logger;
 
-public class BlockUI extends TileUI {
+public class BlockUI extends TileUI implements MouseListener, MouseMotionListener {
 
   public BlockUI() {
   }
@@ -527,34 +530,6 @@ public class BlockUI extends TileUI {
     g2d.fill(new Ellipse2D.Double(dX3, dY3, size / 2, size / 2));
   }
 
-//  @Override
-//  public void paint(Graphics g, JComponent c) {
-//    Tile tile = (Tile) c;
-//    TileModel model = tile.getModel();
-//
-//    long started = System.currentTimeMillis();
-//    //  We don't want to paint inside the insets or borders.
-//    Insets insets = c.getInsets();
-//    g.translate(insets.left, insets.top);
-//
-//    Graphics2D g2 = (Graphics2D) g.create();
-//    drawTile(g2, c);
-//
-//    if (model.isOverlayImage()) {
-//      overlayLocImage(c);
-//    }
-//
-//    g2.dispose();
-//
-//    g.drawImage(tileImage, 0, 0, null);
-//
-//    g.translate(-insets.left, -insets.top);
-//
-//    if (Logger.isTraceEnabled()) {
-//      long now = System.currentTimeMillis();
-//      Logger.trace(tile.getId() + " Duration: " + (now - started) + " ms. Cp: " + tile.xyToString() + " O: " + model.getTileOrienation());
-//    }
-//  }
   @Override
   public void paint(Graphics g, JComponent c) {
     // Only rebuild the image when necessary.
@@ -566,6 +541,55 @@ public class BlockUI extends TileUI {
 
     // Draw the cached image.
     g.drawImage(tileImage, insets.left, insets.top, null);
+  }
+
+  @Override
+  public void mousePressed(MouseEvent e) {
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseReleased(MouseEvent e) {
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseClicked(MouseEvent e) {
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseEntered(MouseEvent e) {
+    Tile tile = (Tile) e.getSource();
+    String toolTipText = tile.getId();
+    if (tile.getBlockBean() != null) {
+      StringBuilder sb = new StringBuilder();
+      sb.append(toolTipText);
+      sb.append("; Id: ");
+      sb.append(tile.getBlockBean().getId());
+      sb.append("; ");
+      sb.append(tile.getBlockBean().getDescription());
+      toolTipText = sb.toString();
+    }
+    tile.setToolTipText(toolTipText);
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseExited(MouseEvent e) {
+    Tile tile = (Tile) e.getSource();
+    tile.setToolTipText(null);
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseDragged(MouseEvent e) {
+    redispatchToParent(e);
+  }
+
+  @Override
+  public void mouseMoved(MouseEvent e) {
+    redispatchToParent(e);
   }
 
 }
